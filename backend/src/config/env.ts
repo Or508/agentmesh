@@ -40,9 +40,11 @@ const envSchema = z.object({
   SANDBOX_WORKDIR: z.string().default('/workspace'),
   SANDBOX_TEST_COMMAND: z.string().default('npm test'),
   SANDBOX_TYPECHECK_COMMAND: z.string().default(''),
+  /** Wider suite run after the target tests pass. Empty means the target command is the suite. */
+  SANDBOX_REGRESSION_COMMAND: z.string().default(''),
   SANDBOX_SOURCE_DIRS: commaList.default('src'),
   SANDBOX_TEST_DIRS: commaList.default('test'),
-  SANDBOX_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  SANDBOX_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   SANDBOX_MEMORY_MB: z.coerce.number().int().positive().default(512),
   SANDBOX_CPUS: z.coerce.number().positive().default(1),
 

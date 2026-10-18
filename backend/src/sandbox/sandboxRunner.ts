@@ -5,6 +5,15 @@ import Docker from 'dockerode';
 import { env } from '../config/env.js';
 import { ConfigurationError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
+import { escalateStop } from './terminate.js';
+
+export interface SandboxLifecycle {
+  type: 'started' | 'completed' | 'timed_out';
+  containerId: string;
+  command: string;
+  exitCode: number | null;
+  durationMs: number;
+}
 
 export type LogStream = 'stdout' | 'stderr';
 
@@ -14,10 +23,13 @@ export interface SandboxRunOptions {
   workingDir?: string;
   env?: Record<string, string>;
   timeoutMs?: number;
+  /** How long to wait after SIGTERM before SIGKILL. */
+  stopGraceMs?: number;
   /** Per-stream cap on captured output; lines past the cap are still streamed to `onLog`. */
   maxOutputBytes?: number;
   labels?: Record<string, string>;
   onLog?: (stream: LogStream, line: string, containerId: string) => void;
+  onLifecycle?: (event: SandboxLifecycle) => void;
 }
 
 export interface SandboxRunResult {
@@ -128,6 +140,8 @@ export class SandboxRunner {
           PidsLimit: 256,
           CapDrop: ['ALL'],
           SecurityOpt: ['no-new-privileges'],
+          // An init process reaps exited children so a timeout cannot leave zombies.
+          Init: true,
         },
       });
     } catch (err) {
@@ -158,13 +172,31 @@ export class SandboxRunner {
       this.docker.modem.demuxStream(attached, stdout, stderr);
 
       await container.start();
+      const command = options.cmd.join(' ');
+      options.onLifecycle?.({
+        type: 'started',
+        containerId,
+        command,
+        exitCode: null,
+        durationMs: 0,
+      });
 
-      const waited = await Promise.race([
-        container.wait() as Promise<{ StatusCode: number }>,
-        delay(timeoutMs, null),
-      ]);
+      const wait = container.wait() as Promise<{ StatusCode: number }>;
+      const waited = await Promise.race([wait, delay(timeoutMs, null)]);
       const timedOut = waited === null;
-      if (timedOut) await container.kill().catch(() => undefined);
+      if (timedOut) {
+        await escalateStop(container, options.stopGraceMs);
+      }
+      const finishedWait = timedOut ? await Promise.race([wait, delay(1_000, null)]) : waited;
+      const exitCode = finishedWait?.StatusCode ?? -1;
+
+      options.onLifecycle?.({
+        type: timedOut ? 'timed_out' : 'completed',
+        containerId,
+        command,
+        exitCode,
+        durationMs: Date.now() - startedAt,
+      });
 
       await Promise.race([drained, delay(STREAM_DRAIN_TIMEOUT_MS)]);
       stdout.end();
@@ -173,7 +205,7 @@ export class SandboxRunner {
 
       return {
         containerId,
-        exitCode: waited?.StatusCode ?? -1,
+        exitCode,
         timedOut,
         durationMs: Date.now() - startedAt,
         stdout: capture.text('stdout'),

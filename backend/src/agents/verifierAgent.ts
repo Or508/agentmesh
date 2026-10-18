@@ -1,4 +1,5 @@
 import type { SandboxWorkspace } from '../sandbox/sandboxWorkspace.js';
+import { sandboxEvent } from './sandboxEvents.js';
 import type { Agent, VerificationReport } from './types.js';
 import { extractVerificationFeedback } from './verificationFeedback.js';
 
@@ -34,6 +35,7 @@ export function createVerifierAgent(workspace: SandboxWorkspace): Agent {
               stream,
               line,
             }),
+          (phase, event) => emitNonBlocking(sandboxEvent(phase, event, attempt.attempt)),
         );
         const feedback = extractVerificationFeedback({
           stdout: result.stdout,
@@ -53,7 +55,14 @@ export function createVerifierAgent(workspace: SandboxWorkspace): Agent {
           ...(!result.passed && { feedback }),
           ...(!result.applied && { reason: `git apply failed:\n${result.output}` }),
           ...(result.timedOut && { reason: 'Test suite timed out' }),
-          ...(result.applied && !result.passed && !result.timedOut && { reason: feedback.summary }),
+          ...(result.applied &&
+            !result.passed &&
+            !result.timedOut && {
+              reason:
+                result.regression && !result.regression.passed
+                  ? `Target tests passed; regression suite failed. ${feedback.summary}`
+                  : feedback.summary,
+            }),
         };
       }
       attempt.verification = report;
@@ -70,7 +79,9 @@ export function createVerifierAgent(workspace: SandboxWorkspace): Agent {
       });
 
       if (report.passed)
-        return { summary: `All tests passed with the patch applied (${report.durationMs} ms)` };
+        return {
+          summary: `Target and regression checks passed with the patch applied (${report.durationMs} ms)`,
+        };
       if (!report.applied) return { summary: report.reason ?? 'Patch could not be applied' };
       return { summary: `Tests still failing with the patch applied (exit ${report.exitCode})` };
     },

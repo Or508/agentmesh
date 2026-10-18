@@ -39,7 +39,7 @@ export interface CreateIncidentInput {
   failingTests?: { name: string; file?: string; error?: string }[];
 }
 
-export type SandboxPhase = 'reproduce' | 'inspect' | 'verify';
+export type SandboxPhase = 'reproduce' | 'inspect' | 'verify' | 'regression';
 
 interface EventBase {
   id: string;
@@ -66,6 +66,31 @@ export type MeshEvent = EventBase &
         error: string;
         attempt?: number;
         durationMs: number;
+      }
+    | {
+        type: 'sandbox.started';
+        phase: SandboxPhase;
+        containerId: string;
+        command: string;
+        attempt?: number;
+      }
+    | {
+        type: 'sandbox.completed';
+        phase: SandboxPhase;
+        containerId: string;
+        command: string;
+        exitCode: number;
+        durationMs: number;
+        attempt?: number;
+      }
+    | {
+        type: 'sandbox.timed_out';
+        phase: SandboxPhase;
+        containerId: string;
+        command: string;
+        exitCode: number;
+        durationMs: number;
+        attempt?: number;
       }
     | {
         type: 'sandbox.log';

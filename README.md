@@ -29,11 +29,11 @@ Every step streams live to a web dashboard.
 
 AgentMesh is an **event-driven** system made of three packages in an npm-workspaces monorepo:
 
-| Package     | Stack                                                       | Responsibility                                                                       |
-| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Package     | Stack                                                        | Responsibility                                                                       |
+| ----------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | `backend/`  | Node.js, TypeScript, Express 5, BullMQ, Redis, dockerode, ws | Ingest incidents, queue work, orchestrate agents, drive sandboxes, stream events     |
-| `frontend/` | React 19, TypeScript, Vite 6, Tailwind CSS 4                | Real-time dashboard: agent pipeline graph, sandbox logs, generated patches           |
-| `sandbox/`  | Node.js (zero dependencies), `node:test`                    | Sample microservice with known defects, used as the reproduction/verification target |
+| `frontend/` | React 19, TypeScript, Vite 6, Tailwind CSS 4                 | Real-time dashboard: agent pipeline graph, sandbox logs, generated patches           |
+| `sandbox/`  | Node.js (zero dependencies), `node:test`                     | Sample microservice with known defects, used as the reproduction/verification target |
 
 Key design decisions:
 
@@ -141,14 +141,14 @@ rejected credentials) fail immediately without retrying.
 
 ### What each agent does
 
-| Agent        | Implementation                                                                                                                                                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triage`     | Deterministic: extracts failing tests and error signatures (`AssertionError [ERR_ASSERTION]`, …) from the payload.                                                                                                                                 |
-| `reproducer` | Runs `SANDBOX_TEST_COMMAND` in a fresh sandbox container, streams stdout/stderr as `sandbox.log` events, and captures the output. If the suite passes the incident ends as `unreproducible`; otherwise it reads `src/` and `test/` from the image. |
-| `root-cause` | Sends incident, real test output and project files to the configured LLM; returns a structured root-cause report.                                                                                                                                  |
-| `patcher`    | Asks the LLM for the **full new content** of changed files, then builds a canonical git diff itself (LLM-written diffs often have broken hunk headers). Rejects edits to tests or unknown files and preserves each file's line endings.             |
+| Agent        | Implementation                                                                                                                                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `triage`     | Deterministic: extracts failing tests and error signatures (`AssertionError [ERR_ASSERTION]`, …) from the payload.                                                                                                                                                          |
+| `reproducer` | Runs `SANDBOX_TEST_COMMAND` in a fresh sandbox container, streams stdout/stderr as `sandbox.log` events, and captures the output. If the suite passes the incident ends as `unreproducible`; otherwise it reads `src/` and `test/` from the image.                          |
+| `root-cause` | Sends incident, real test output and project files to the configured LLM; returns a structured root-cause report.                                                                                                                                                           |
+| `patcher`    | Asks the LLM for the **full new content** of changed files, then builds a canonical git diff itself (LLM-written diffs often have broken hunk headers). Rejects edits to tests or unknown files and preserves each file's line endings.                                     |
 | `verifier`   | Applies the diff, then runs the optional typecheck and the test suite. stdout, stderr, failing assertions, and `error TS` diagnostics are formatted and sent back to the patcher. Retries up to `MAX_PATCH_RETRIES` (default 3). The PR agent runs only after a clean pass. |
-| `pr-agent`   | After a verified patch, opens a real GitHub pull request via Octokit when `GITHUB_TOKEN` is set. Skips cleanly if GitHub is not configured. A PR failure does not un-resolve the incident.                                                     |
+| `pr-agent`   | After a verified patch, opens a real GitHub pull request via Octokit when `GITHUB_TOKEN` is set. Skips cleanly if GitHub is not configured. A PR failure does not un-resolve the incident.                                                                                  |
 
 The final patch, root cause and verification verdict are persisted on the incident
 (`resolution` field) as well as streamed to the dashboard.
@@ -259,36 +259,37 @@ Watch the agent pipeline advance live in the dashboard.
 
 Backend environment variables (validated at startup in `backend/src/config/env.ts`):
 
-| Variable             | Default                    | Description                                                    |
-| -------------------- | -------------------------- | -------------------------------------------------------------- |
-| `NODE_ENV`           | `development`              | `development` enables pretty logs                              |
-| `PORT`               | `4000`                     | HTTP + WebSocket port                                          |
-| `LOG_LEVEL`          | `info`                     | pino log level                                                 |
-| `CORS_ORIGIN`        | `http://localhost:5173`    | Comma-separated list of allowed origins                        |
-| `REDIS_URL`          | `redis://localhost:6379`   | Redis connection string                                        |
-| `RUN_WORKERS`        | `true`                     | Run BullMQ workers inside the API process                      |
-| `WORKER_CONCURRENCY` | `2`                        | Incidents processed in parallel per worker process             |
-| `DOCKER_SOCKET_PATH` | platform default           | Docker Engine socket (named pipe on Windows)                   |
-| `SANDBOX_IMAGE`      | `agentmesh-sandbox:latest` | Image used for reproduction / verification containers          |
-| `SANDBOX_WORKDIR`    | `/workspace`               | Project root inside the sandbox image                          |
-| `SANDBOX_TEST_COMMAND` | `npm test`               | Command whose exit code decides pass / fail                    |
-| `SANDBOX_SOURCE_DIRS` | `src`                     | Comma-separated dirs the patcher may modify                    |
-| `SANDBOX_TEST_DIRS`  | `test`                     | Comma-separated dirs given to the LLM as read-only context     |
-| `SANDBOX_TIMEOUT_MS` | `120000`                   | Hard kill timeout per sandbox run                              |
-| `SANDBOX_MEMORY_MB`  | `512`                      | Memory limit per sandbox container                             |
-| `SANDBOX_CPUS`       | `1`                        | CPU quota per sandbox container                                |
-| `LLM_PROVIDER`       | `openai`                   | `openai`, `anthropic` or `gemini`                              |
-| `LLM_MODEL`          | per provider               | Defaults: `gpt-4o`, `claude-sonnet-4-5`, `gemini-2.5-pro`      |
-| `OPENAI_API_KEY`     | _(empty)_                  | Required when `LLM_PROVIDER=openai`                            |
-| `OPENAI_BASE_URL`    | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint (Azure, vLLM, LiteLLM, …)      |
-| `ANTHROPIC_API_KEY`  | _(empty)_                  | Required when `LLM_PROVIDER=anthropic`                         |
-| `GEMINI_API_KEY`     | _(empty)_                  | Required when `LLM_PROVIDER=gemini`                            |
-| `LLM_TIMEOUT_MS`     | `120000`                   | Per-request timeout (429 / 5xx are retried with backoff)       |
-| `LLM_MAX_OUTPUT_TOKENS` | `8192`                  | Output token cap for patch generation                          |
-| `MAX_PATCH_RETRIES`  | `3`                        | Patch → verify retries after the first failed attempt (`PATCH_MAX_RETRIES` is a legacy alias) |
-| `GITHUB_TOKEN`       | _(empty)_                  | Enables the PR agent (classic or fine-grained PAT with `contents` + `pull_requests`) |
-| `GITHUB_REPOSITORY`  | _(empty)_                  | `owner/repo`. Falls back to `incident.repository.url`          |
-| `GITHUB_BASE_BRANCH` | `main`                     | Branch the PR is opened against                                |
+| Variable                     | Default                     | Description                                                                                   |
+| ---------------------------- | --------------------------- | --------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                   | `development`               | `development` enables pretty logs                                                             |
+| `PORT`                       | `4000`                      | HTTP + WebSocket port                                                                         |
+| `LOG_LEVEL`                  | `info`                      | pino log level                                                                                |
+| `CORS_ORIGIN`                | `http://localhost:5173`     | Comma-separated list of allowed origins                                                       |
+| `REDIS_URL`                  | `redis://localhost:6379`    | Redis connection string                                                                       |
+| `RUN_WORKERS`                | `true`                      | Run BullMQ workers inside the API process                                                     |
+| `WORKER_CONCURRENCY`         | `2`                         | Incidents processed in parallel per worker process                                            |
+| `DOCKER_SOCKET_PATH`         | platform default            | Docker Engine socket (named pipe on Windows)                                                  |
+| `SANDBOX_IMAGE`              | `agentmesh-sandbox:latest`  | Image used for reproduction / verification containers                                         |
+| `SANDBOX_WORKDIR`            | `/workspace`                | Project root inside the sandbox image                                                         |
+| `SANDBOX_TEST_COMMAND`       | `npm test`                  | Command whose exit code decides pass / fail                                                   |
+| `SANDBOX_SOURCE_DIRS`        | `src`                       | Comma-separated dirs the patcher may modify                                                   |
+| `SANDBOX_TEST_DIRS`          | `test`                      | Comma-separated dirs given to the LLM as read-only context                                    |
+| `SANDBOX_TIMEOUT_MS`         | `60000`                     | Container timeout; SIGTERM, then SIGKILL                                                      |
+| `SANDBOX_REGRESSION_COMMAND` | _(empty)_                   | Wider suite after the target tests pass. Empty uses the target command                        |
+| `SANDBOX_MEMORY_MB`          | `512`                       | Memory limit per sandbox container                                                            |
+| `SANDBOX_CPUS`               | `1`                         | CPU quota per sandbox container                                                               |
+| `LLM_PROVIDER`               | `openai`                    | `openai`, `anthropic` or `gemini`                                                             |
+| `LLM_MODEL`                  | per provider                | Defaults: `gpt-4o`, `claude-sonnet-4-5`, `gemini-2.5-pro`                                     |
+| `OPENAI_API_KEY`             | _(empty)_                   | Required when `LLM_PROVIDER=openai`                                                           |
+| `OPENAI_BASE_URL`            | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint (Azure, vLLM, LiteLLM, …)                                      |
+| `ANTHROPIC_API_KEY`          | _(empty)_                   | Required when `LLM_PROVIDER=anthropic`                                                        |
+| `GEMINI_API_KEY`             | _(empty)_                   | Required when `LLM_PROVIDER=gemini`                                                           |
+| `LLM_TIMEOUT_MS`             | `120000`                    | Per-request timeout (429 / 5xx are retried with backoff)                                      |
+| `LLM_MAX_OUTPUT_TOKENS`      | `8192`                      | Output token cap for patch generation                                                         |
+| `MAX_PATCH_RETRIES`          | `3`                         | Patch → verify retries after the first failed attempt (`PATCH_MAX_RETRIES` is a legacy alias) |
+| `GITHUB_TOKEN`               | _(empty)_                   | Enables the PR agent (classic or fine-grained PAT with `contents` + `pull_requests`)          |
+| `GITHUB_REPOSITORY`          | _(empty)_                   | `owner/repo`. Falls back to `incident.repository.url`                                         |
+| `GITHUB_BASE_BRANCH`         | `main`                      | Branch the PR is opened against                                                               |
 
 API keys are redacted from logs and only required once an incident reaches the root-cause step.
 
@@ -297,16 +298,16 @@ separately from the API).
 
 ## API reference
 
-| Method | Path                        | Description                                           |
-| ------ | --------------------------- | ----------------------------------------------------- |
-| `GET`  | `/health`                   | Liveness probe                                        |
-| `GET`  | `/health/ready`             | Readiness: Redis (required) and Docker (degraded)     |
-| `POST` | `/api/incidents`            | Submit an incident → `202` with the incident record   |
+| Method | Path                        | Description                                                |
+| ------ | --------------------------- | ---------------------------------------------------------- |
+| `GET`  | `/health`                   | Liveness probe                                             |
+| `GET`  | `/health/ready`             | Readiness: Redis (required) and Docker (degraded)          |
+| `POST` | `/api/incidents`            | Submit an incident → `202` with the incident record        |
 | `POST` | `/api/v1/incidents/webhook` | Generic or Sentry APM alert → `202 { incidentId, status }` |
-| `GET`  | `/api/incidents?limit=50`   | List recent incidents (summaries, newest first)       |
-| `GET`  | `/api/incidents/:id`        | Full incident including payload                       |
-| `GET`  | `/api/incidents/:id/events` | Replay event history for an incident                  |
-| `WS`   | `/ws[?incidentId=<id>]`     | Live event stream, optionally filtered to an incident |
+| `GET`  | `/api/incidents?limit=50`   | List recent incidents (summaries, newest first)            |
+| `GET`  | `/api/incidents/:id`        | Full incident including payload                            |
+| `GET`  | `/api/incidents/:id/events` | Replay event history for an incident                       |
+| `WS`   | `/ws[?incidentId=<id>]`     | Live event stream, optionally filtered to an incident      |
 
 Incident payload schema (`backend/src/domain/incident.ts`):
 
@@ -325,17 +326,17 @@ Incident payload schema (`backend/src/domain/incident.ts`):
 
 All events share `{ id, incidentId, timestamp }` and are discriminated by `type`:
 
-| Type                     | Extra fields                                                                  |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `incident.created`       | `title`                                                                       |
-| `incident.status`        | `status`, `error?`                                                            |
-| `agent.started`          | `agent`, `attempt?`                                                           |
-| `agent.completed`        | `agent`, `summary`, `attempt?`                                                |
-| `agent.failed`           | `agent`, `error`, `attempt?`                                                  |
-| `sandbox.log`            | `phase` (`reproduce`/`verify`), `containerId`, `stream`, `line`, `attempt?`   |
-| `reproduction.completed` | `reproduced`, `exitCode`, `timedOut`, `durationMs`                            |
-| `analysis.completed`     | `rootCause`, `suspectedFiles`, `confidence`                                   |
-| `patch.proposed`         | `attempt`, `explanation`, `diff`, `files`, `rejection?`                       |
+| Type                     | Extra fields                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| `incident.created`       | `title`                                                                         |
+| `incident.status`        | `status`, `error?`                                                              |
+| `agent.started`          | `agent`, `attempt?`                                                             |
+| `agent.completed`        | `agent`, `summary`, `attempt?`                                                  |
+| `agent.failed`           | `agent`, `error`, `attempt?`                                                    |
+| `sandbox.log`            | `phase` (`reproduce`/`verify`), `containerId`, `stream`, `line`, `attempt?`     |
+| `reproduction.completed` | `reproduced`, `exitCode`, `timedOut`, `durationMs`                              |
+| `analysis.completed`     | `rootCause`, `suspectedFiles`, `confidence`                                     |
+| `patch.proposed`         | `attempt`, `explanation`, `diff`, `files`, `rejection?`                         |
 | `patch.verification`     | `attempt`, `passed`, `applied`, `exitCode`, `timedOut`, `durationMs`, `reason?` |
 
 Events are published on the Redis channel `agentmesh:events` and kept (last 1,000, 7-day TTL)
@@ -357,17 +358,17 @@ Untrusted code is executed only inside sandbox containers created by `SandboxRun
 
 ## Development workflow
 
-| Command                 | Description                                   |
-| ----------------------- | --------------------------------------------- |
+| Command                 | Description                                    |
+| ----------------------- | ---------------------------------------------- |
 | `npm run dev`           | Backend (tsx watch) + frontend (Vite) together |
-| `npm run build`         | Production builds of backend and frontend     |
-| `npm run typecheck`     | Type-check backend and frontend               |
-| `npm test`              | Backend unit tests (Vitest)                   |
-| `npm run format`        | Prettier                                      |
-| `npm run infra:up`      | Start Redis via Compose                       |
-| `npm run compose:up`    | Build and start Redis + backend               |
-| `npm run sandbox:build` | Build the `agentmesh-sandbox:latest` image    |
-| `npm run sandbox:test`  | Run the sandbox test suite (fails by design)  |
+| `npm run build`         | Production builds of backend and frontend      |
+| `npm run typecheck`     | Type-check backend and frontend                |
+| `npm test`              | Backend unit tests (Vitest)                    |
+| `npm run format`        | Prettier                                       |
+| `npm run infra:up`      | Start Redis via Compose                        |
+| `npm run compose:up`    | Build and start Redis + backend                |
+| `npm run sandbox:build` | Build the `agentmesh-sandbox:latest` image     |
+| `npm run sandbox:test`  | Run the sandbox test suite (fails by design)   |
 
 ## Roadmap
 

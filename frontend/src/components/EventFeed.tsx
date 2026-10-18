@@ -21,6 +21,12 @@ function describe(event: MeshEvent): string {
       return `${agentLabel(event.agent, event.attempt)} failed in ${event.durationMs} ms: ${event.error}`;
     case 'pr.opened':
       return `opened PR #${event.number}: ${event.url}`;
+    case 'sandbox.started':
+      return `sandbox ${event.phase} started (${event.containerId.slice(0, 12)})`;
+    case 'sandbox.completed':
+      return `sandbox ${event.phase} completed exit ${event.exitCode} in ${event.durationMs} ms`;
+    case 'sandbox.timed_out':
+      return `sandbox ${event.phase} timed out after ${event.durationMs} ms (exit ${event.exitCode})`;
     case 'sandbox.log':
       return `${event.phase}${event.attempt ? `#${event.attempt}` : ''} ${event.containerId.slice(0, 12)} ${event.stream}: ${event.line}`;
     case 'reproduction.completed':
@@ -43,6 +49,9 @@ function tone(event: MeshEvent): string {
   if (event.type === 'patch.verification')
     return event.passed ? 'text-emerald-300 font-semibold' : 'text-rose-400 font-semibold';
   if (event.type === 'sandbox.log' && event.stream === 'stderr') return 'text-amber-300';
+  if (event.type === 'sandbox.timed_out') return 'text-rose-300';
+  if (event.type === 'sandbox.completed' || event.type === 'sandbox.started')
+    return 'text-slate-300';
   if (event.type === 'sandbox.log') return 'text-slate-400';
   if (event.type === 'agent.completed') return 'text-emerald-300';
   if (event.type === 'pr.opened') return 'text-indigo-300';
