@@ -302,6 +302,7 @@ separately from the API).
 | `GET`  | `/health`                   | Liveness probe                                        |
 | `GET`  | `/health/ready`             | Readiness: Redis (required) and Docker (degraded)     |
 | `POST` | `/api/incidents`            | Submit an incident → `202` with the incident record   |
+| `POST` | `/api/v1/incidents/webhook` | Generic or Sentry APM alert → `202 { incidentId, status }` |
 | `GET`  | `/api/incidents?limit=50`   | List recent incidents (summaries, newest first)       |
 | `GET`  | `/api/incidents/:id`        | Full incident including payload                       |
 | `GET`  | `/api/incidents/:id/events` | Replay event history for an incident                  |

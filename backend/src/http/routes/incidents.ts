@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { incidentPayloadSchema } from '../../domain/incident.js';
+import { enqueueIncident } from '../../incidents/enqueue.js';
 import type { Services } from '../../services.js';
 import { HttpError } from '../errors.js';
 
@@ -13,20 +14,7 @@ export function incidentsRouter({ incidentStore, incidentQueue, eventBus }: Serv
 
   router.post('/', async (req, res) => {
     const payload = incidentPayloadSchema.parse(req.body);
-    const incident = await incidentStore.create(payload);
-
-    await eventBus.publish({
-      type: 'incident.created',
-      incidentId: incident.id,
-      title: incident.title,
-    });
-    await incidentQueue.add(
-      'resolve-incident',
-      { incidentId: incident.id, payload },
-      {
-        jobId: incident.id,
-      },
-    );
+    const incident = await enqueueIncident({ incidentStore, incidentQueue, eventBus }, payload);
 
     res.status(202).location(`/api/incidents/${incident.id}`).json(incident);
   });
