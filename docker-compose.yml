@@ -1,0 +1,56 @@
+name: agentmesh
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    # BullMQ requires `noeviction`; AOF keeps queued jobs across restarts.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: agentmesh-backend:latest
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      RUN_WORKERS: 'true'
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      DOCKER_SOCKET_PATH: /var/run/docker.sock
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-agentmesh-sandbox:latest}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    ports:
+      - '4000:4000'
+    volumes:
+      # Sibling-container sandboxing: the backend drives the host Docker Engine.
+      - /var/run/docker.sock:/var/run/docker.sock
+    # The mounted Docker socket is root-owned; the non-root image user cannot open it.
+    user: root
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:4000/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  redis-data:
