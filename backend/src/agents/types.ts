@@ -3,6 +3,7 @@ import type { IncidentPayload, IncidentStatus } from '../domain/incident.js';
 import type { OpenedPullRequest } from '../github/publisher.js';
 import type { FileChange } from '../patching/diff.js';
 import type { SourceFile, TestRunResult } from '../sandbox/sandboxWorkspace.js';
+import type { VerificationFeedback } from './verificationFeedback.js';
 
 export interface TriageReport {
   failingTests: string[];
@@ -23,6 +24,10 @@ export interface VerificationReport {
   timedOut: boolean;
   durationMs: number;
   output: string;
+  stdout?: string;
+  stderr?: string;
+  /** Structured sandbox failure fed back into the next patcher attempt. */
+  feedback?: VerificationFeedback;
   reason?: string;
 }
 

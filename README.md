@@ -147,7 +147,7 @@ rejected credentials) fail immediately without retrying.
 | `reproducer` | Runs `SANDBOX_TEST_COMMAND` in a fresh sandbox container, streams stdout/stderr as `sandbox.log` events, and captures the output. If the suite passes the incident ends as `unreproducible`; otherwise it reads `src/` and `test/` from the image. |
 | `root-cause` | Sends incident, real test output and project files to the configured LLM; returns a structured root-cause report.                                                                                                                                  |
 | `patcher`    | Asks the LLM for the **full new content** of changed files, then builds a canonical git diff itself (LLM-written diffs often have broken hunk headers). Rejects edits to tests or unknown files and preserves each file's line endings.             |
-| `verifier`   | Starts a fresh sandbox, applies the diff with `git apply`, and re-runs the full suite. On failure the output is fed back to the patcher — up to `PATCH_MAX_RETRIES` retries (default 2, i.e. 3 attempts).                                          |
+| `verifier`   | Applies the diff, then runs the optional typecheck and the test suite. stdout, stderr, failing assertions, and `error TS` diagnostics are formatted and sent back to the patcher. Retries up to `MAX_PATCH_RETRIES` (default 3). The PR agent runs only after a clean pass. |
 | `pr-agent`   | After a verified patch, opens a real GitHub pull request via Octokit when `GITHUB_TOKEN` is set. Skips cleanly if GitHub is not configured. A PR failure does not un-resolve the incident.                                                     |
 
 The final patch, root cause and verification verdict are persisted on the incident
@@ -285,7 +285,7 @@ Backend environment variables (validated at startup in `backend/src/config/env.t
 | `GEMINI_API_KEY`     | _(empty)_                  | Required when `LLM_PROVIDER=gemini`                            |
 | `LLM_TIMEOUT_MS`     | `120000`                   | Per-request timeout (429 / 5xx are retried with backoff)       |
 | `LLM_MAX_OUTPUT_TOKENS` | `8192`                  | Output token cap for patch generation                          |
-| `PATCH_MAX_RETRIES`  | `2`                        | Patch → verify retries after the first failed attempt          |
+| `MAX_PATCH_RETRIES`  | `3`                        | Patch → verify retries after the first failed attempt (`PATCH_MAX_RETRIES` is a legacy alias) |
 | `GITHUB_TOKEN`       | _(empty)_                  | Enables the PR agent (classic or fine-grained PAT with `contents` + `pull_requests`) |
 | `GITHUB_REPOSITORY`  | _(empty)_                  | `owner/repo`. Falls back to `incident.repository.url`          |
 | `GITHUB_BASE_BRANCH` | `main`                     | Branch the PR is opened against                                |

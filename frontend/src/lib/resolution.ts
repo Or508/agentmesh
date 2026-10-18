@@ -25,7 +25,7 @@ export interface ResolutionView {
 
 /** Folds an incident's event stream into the latest reproduction, analysis and patch attempts. */
 export function deriveResolution(events: MeshEvent[]): ResolutionView {
-  const view: ResolutionView = { attempts: [], timings: [], maxPatchRetries: 2 };
+  const view: ResolutionView = { attempts: [], timings: [], maxPatchRetries: 3 };
   const attempts = new Map<number, AttemptView>();
   const attemptFor = (n: number) => {
     let entry = attempts.get(n);

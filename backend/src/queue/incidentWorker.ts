@@ -13,7 +13,7 @@ export function startIncidentWorker(services: Services): Worker<IncidentJobData,
     eventBus: services.eventBus,
     incidentStore: services.incidentStore,
     agents: createDefaultAgents(new SandboxWorkspace(services.sandbox)),
-    maxPatchRetries: env.PATCH_MAX_RETRIES,
+    maxPatchRetries: env.MAX_PATCH_RETRIES,
   });
 
   const connection = createRedisConnection('worker');

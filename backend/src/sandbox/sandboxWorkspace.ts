@@ -41,13 +41,24 @@ for (const [root, kind] of roots) if (fs.existsSync(root)) walk(root, kind);
 process.stdout.write(JSON.stringify(out));
 `;
 
-const VERIFY_SCRIPT = (testCommand: string) =>
-  [
-    'set -e',
-    'printf "%s" "$AGENTMESH_PATCH_B64" | base64 -d > /tmp/agentmesh.patch',
-    `git apply --verbose --whitespace=nowarn /tmp/agentmesh.patch || exit ${PATCH_APPLY_FAILED_EXIT_CODE}`,
-    `exec ${testCommand}`,
-  ].join('\n');
+const VERIFY_SCRIPT = [
+  'set -e',
+  'printf "%s" "$AGENTMESH_PATCH_B64" | base64 -d > /tmp/agentmesh.patch',
+  `git apply --verbose --whitespace=nowarn /tmp/agentmesh.patch || exit ${PATCH_APPLY_FAILED_EXIT_CODE}`,
+  'set +e',
+  'status=0',
+  'if [ -n "$AGENTMESH_TYPECHECK_COMMAND" ]; then',
+  '  echo "AGENTMESH_CHECK typecheck"',
+  '  sh -c "$AGENTMESH_TYPECHECK_COMMAND"',
+  '  tc=$?',
+  '  if [ "$tc" -ne 0 ]; then status=$tc; fi',
+  'fi',
+  'echo "AGENTMESH_CHECK test"',
+  'sh -c "$AGENTMESH_TEST_COMMAND"',
+  'te=$?',
+  'if [ "$te" -ne 0 ]; then status=$te; fi',
+  'exit "$status"',
+].join('\n');
 
 /** High-level operations on the sandboxed service under repair. Every call uses a fresh container. */
 export class SandboxWorkspace {
@@ -56,6 +67,7 @@ export class SandboxWorkspace {
     private readonly config = {
       workingDir: env.SANDBOX_WORKDIR,
       testCommand: env.SANDBOX_TEST_COMMAND,
+      typecheckCommand: env.SANDBOX_TYPECHECK_COMMAND,
       sourceDirs: env.SANDBOX_SOURCE_DIRS,
       testDirs: env.SANDBOX_TEST_DIRS,
     },
@@ -96,10 +108,12 @@ export class SandboxWorkspace {
 
   async applyPatchAndRunTests(diff: string, onLog?: LogHandler): Promise<PatchedTestRunResult> {
     const result = await this.runner.run({
-      cmd: ['sh', '-c', VERIFY_SCRIPT(this.config.testCommand)],
+      cmd: ['sh', '-c', VERIFY_SCRIPT],
       workingDir: this.config.workingDir,
       env: {
         AGENTMESH_PATCH_B64: Buffer.from(diff, 'utf8').toString('base64'),
+        AGENTMESH_TEST_COMMAND: this.config.testCommand,
+        AGENTMESH_TYPECHECK_COMMAND: this.config.typecheckCommand,
         CI: 'true',
         NO_COLOR: '1',
         NPM_CONFIG_UPDATE_NOTIFIER: 'false',

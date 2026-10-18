@@ -47,7 +47,7 @@ function deriveSteps(events: MeshEvent[]): Record<AgentRole, StepView> {
 
 export function AgentPipeline({
   events,
-  maxPatchRetries = 2,
+  maxPatchRetries = 3,
 }: {
   events: MeshEvent[];
   maxPatchRetries?: number;

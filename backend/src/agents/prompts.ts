@@ -3,6 +3,7 @@ import { normalizeNewlines, tail } from '../lib/text.js';
 import { prioritizeFiles, renderModuleGraph } from '../patching/imports.js';
 import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
 import type { PatchAttempt, RootCauseReport } from './types.js';
+import { formatVerificationFeedback } from './verificationFeedback.js';
 
 const MAX_TEST_OUTPUT_CHARS = 12_000;
 const MAX_INCIDENT_LOG_CHARS = 6_000;
@@ -89,8 +90,10 @@ export function patcherPrompt(
   const history = previousAttempts.map((attempt) => {
     const feedback =
       attempt.rejection ??
-      attempt.verification?.reason ??
-      tail(attempt.verification?.output ?? '', MAX_ATTEMPT_OUTPUT_CHARS);
+      (attempt.verification?.feedback
+        ? formatVerificationFeedback(attempt.verification.feedback)
+        : (attempt.verification?.reason ??
+          tail(attempt.verification?.output ?? '', MAX_ATTEMPT_OUTPUT_CHARS)));
     return [
       `### Attempt ${attempt.attempt} — FAILED`,
       attempt.diff ? `Diff:\n\`\`\`diff\n${attempt.diff}\n\`\`\`` : '',

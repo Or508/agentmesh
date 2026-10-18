@@ -39,6 +39,7 @@ const envSchema = z.object({
   SANDBOX_IMAGE: z.string().default('agentmesh-sandbox:latest'),
   SANDBOX_WORKDIR: z.string().default('/workspace'),
   SANDBOX_TEST_COMMAND: z.string().default('npm test'),
+  SANDBOX_TYPECHECK_COMMAND: z.string().default(''),
   SANDBOX_SOURCE_DIRS: commaList.default('src'),
   SANDBOX_TEST_DIRS: commaList.default('test'),
   SANDBOX_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
@@ -54,7 +55,10 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: optionalString,
   GEMINI_API_KEY: optionalString,
 
-  PATCH_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(2),
+  /** Preferred name. Retries after the first failed verification. */
+  MAX_PATCH_RETRIES: z.coerce.number().int().min(0).max(10).optional(),
+  /** Legacy alias used when MAX_PATCH_RETRIES is unset. */
+  PATCH_MAX_RETRIES: z.coerce.number().int().min(0).max(10).optional(),
 
   GITHUB_TOKEN: optionalString,
   GITHUB_REPOSITORY: optionalString,
@@ -68,5 +72,11 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = parsed.data;
+const { MAX_PATCH_RETRIES, PATCH_MAX_RETRIES, ...rest } = parsed.data;
+
+export const env = {
+  ...rest,
+  /** Retries after the first failed patch. Default 3 (up to 4 attempts). */
+  MAX_PATCH_RETRIES: MAX_PATCH_RETRIES ?? PATCH_MAX_RETRIES ?? 3,
+};
 export type Env = typeof env;

@@ -1,5 +1,6 @@
 import type { SandboxWorkspace } from '../sandbox/sandboxWorkspace.js';
 import type { Agent, VerificationReport } from './types.js';
+import { extractVerificationFeedback } from './verificationFeedback.js';
 
 /** Applies the latest patch inside a fresh sandbox and re-runs the full test suite. */
 export function createVerifierAgent(workspace: SandboxWorkspace): Agent {
@@ -34,6 +35,12 @@ export function createVerifierAgent(workspace: SandboxWorkspace): Agent {
               line,
             }),
         );
+        const feedback = extractVerificationFeedback({
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.exitCode,
+          timedOut: result.timedOut,
+        });
         report = {
           passed: result.passed,
           applied: result.applied,
@@ -41,8 +48,12 @@ export function createVerifierAgent(workspace: SandboxWorkspace): Agent {
           timedOut: result.timedOut,
           durationMs: result.durationMs,
           output: result.output,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          ...(!result.passed && { feedback }),
           ...(!result.applied && { reason: `git apply failed:\n${result.output}` }),
           ...(result.timedOut && { reason: 'Test suite timed out' }),
+          ...(result.applied && !result.passed && !result.timedOut && { reason: feedback.summary }),
         };
       }
       attempt.verification = report;
