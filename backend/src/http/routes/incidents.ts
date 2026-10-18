@@ -20,9 +20,13 @@ export function incidentsRouter({ incidentStore, incidentQueue, eventBus }: Serv
       incidentId: incident.id,
       title: incident.title,
     });
-    await incidentQueue.add('resolve-incident', { incidentId: incident.id, payload }, {
-      jobId: incident.id,
-    });
+    await incidentQueue.add(
+      'resolve-incident',
+      { incidentId: incident.id, payload },
+      {
+        jobId: incident.id,
+      },
+    );
 
     res.status(202).location(`/api/incidents/${incident.id}`).json(incident);
   });

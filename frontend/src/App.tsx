@@ -5,8 +5,10 @@ import { Header } from './components/Header.tsx';
 import { IncidentForm } from './components/IncidentForm.tsx';
 import { IncidentList } from './components/IncidentList.tsx';
 import { Panel } from './components/Panel.tsx';
+import { PatchPanel } from './components/PatchPanel.tsx';
 import { useEventStream } from './hooks/useEventStream.ts';
 import { api } from './lib/api.ts';
+import { deriveResolution } from './lib/resolution.ts';
 import type { IncidentSummary, MeshEvent } from './types.ts';
 
 export function App() {
@@ -40,12 +42,13 @@ export function App() {
     return [...history, ...live];
   }, [history, liveEvents, selectedId]);
 
+  const resolution = useMemo(() => deriveResolution(selectedEvents), [selectedEvents]);
   const selected = incidents.find((incident) => incident.id === selectedId);
 
   return (
     <div className="flex h-screen flex-col">
       <Header connection={connection} />
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[22rem_1fr]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <div className="flex min-h-0 flex-col gap-4">
           <Panel title="New incident">
             <IncidentForm
@@ -68,9 +71,18 @@ export function App() {
               <p className="text-sm text-slate-500">Select an incident to inspect its agents.</p>
             )}
           </Panel>
-          <Panel title="Event stream · sandbox logs" className="flex-1">
-            <EventFeed events={selectedId ? selectedEvents : liveEvents} />
-          </Panel>
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <Panel title="Event stream · sandbox logs" className="min-h-64">
+              <EventFeed events={selectedId ? selectedEvents : liveEvents} />
+            </Panel>
+            <Panel title="Generated patch · verification" className="min-h-64">
+              {selected ? (
+                <PatchPanel view={resolution} />
+              ) : (
+                <p className="text-sm text-slate-500">Select an incident to see its patch.</p>
+              )}
+            </Panel>
+          </div>
         </div>
       </main>
     </div>

@@ -1,6 +1,9 @@
 import { Writable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import Docker from 'dockerode';
 import { env } from '../config/env.js';
+import { ConfigurationError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 
 export type LogStream = 'stdout' | 'stderr';
@@ -11,6 +14,8 @@ export interface SandboxRunOptions {
   workingDir?: string;
   env?: Record<string, string>;
   timeoutMs?: number;
+  /** Per-stream cap on captured output; lines past the cap are still streamed to `onLog`. */
+  maxOutputBytes?: number;
   labels?: Record<string, string>;
   onLog?: (stream: LogStream, line: string, containerId: string) => void;
 }
@@ -20,15 +25,42 @@ export interface SandboxRunResult {
   exitCode: number;
   timedOut: boolean;
   durationMs: number;
+  stdout: string;
+  stderr: string;
+  /** stdout and stderr interleaved in arrival order. */
+  output: string;
 }
+
+const DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024;
+const STREAM_DRAIN_TIMEOUT_MS = 5_000;
 
 export function createDockerClient(): Docker {
   return env.DOCKER_SOCKET_PATH ? new Docker({ socketPath: env.DOCKER_SOCKET_PATH }) : new Docker();
 }
 
+class OutputCapture {
+  private readonly lines: Record<LogStream | 'all', string[]> = { stdout: [], stderr: [], all: [] };
+  private readonly bytes: Record<LogStream | 'all', number> = { stdout: 0, stderr: 0, all: 0 };
+
+  constructor(private readonly maxBytes: number) {}
+
+  add(stream: LogStream, line: string) {
+    for (const key of [stream, 'all'] as const) {
+      const limit = key === 'all' ? this.maxBytes * 2 : this.maxBytes;
+      if (this.bytes[key] + line.length > limit) continue;
+      this.lines[key].push(line);
+      this.bytes[key] += line.length + 1;
+    }
+  }
+
+  text(key: LogStream | 'all'): string {
+    return this.lines[key].join('\n');
+  }
+}
+
 function lineSink(onLine: (line: string) => void): Writable {
   let buffer = '';
-  return new Writable({
+  const sink = new Writable({
     write(chunk: Buffer, _encoding, callback) {
       buffer += chunk.toString('utf8');
       const lines = buffer.split(/\r?\n/);
@@ -41,6 +73,18 @@ function lineSink(onLine: (line: string) => void): Writable {
       callback();
     },
   });
+  // A container killed on timeout can still deliver chunks after the sink has ended.
+  sink.on('error', () => undefined);
+  return sink;
+}
+
+function isImageMissing(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { statusCode?: number }).statusCode === 404 &&
+    /no such image/i.test(String((err as { message?: string }).message))
+  );
 }
 
 /**
@@ -60,63 +104,81 @@ export class SandboxRunner {
   }
 
   async run(options: SandboxRunOptions): Promise<SandboxRunResult> {
+    const image = options.image ?? env.SANDBOX_IMAGE;
     const timeoutMs = options.timeoutMs ?? env.SANDBOX_TIMEOUT_MS;
+    const capture = new OutputCapture(options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES);
     const startedAt = Date.now();
 
-    const container = await this.docker.createContainer({
-      Image: options.image ?? env.SANDBOX_IMAGE,
-      Cmd: options.cmd,
-      WorkingDir: options.workingDir,
-      Env: Object.entries(options.env ?? {}).map(([key, value]) => `${key}=${value}`),
-      Tty: false,
-      AttachStdout: true,
-      AttachStderr: true,
-      NetworkDisabled: true,
-      Labels: { 'agentmesh.managed': 'true', ...options.labels },
-      HostConfig: {
-        NetworkMode: 'none',
-        Memory: env.SANDBOX_MEMORY_MB * 1024 * 1024,
-        NanoCpus: Math.round(env.SANDBOX_CPUS * 1e9),
-        PidsLimit: 256,
-        CapDrop: ['ALL'],
-        SecurityOpt: ['no-new-privileges'],
-      },
-    });
+    let container: Docker.Container;
+    try {
+      container = await this.docker.createContainer({
+        Image: image,
+        Cmd: options.cmd,
+        WorkingDir: options.workingDir,
+        Env: Object.entries(options.env ?? {}).map(([key, value]) => `${key}=${value}`),
+        Tty: false,
+        AttachStdout: true,
+        AttachStderr: true,
+        NetworkDisabled: true,
+        Labels: { 'agentmesh.managed': 'true', ...options.labels },
+        HostConfig: {
+          NetworkMode: 'none',
+          Memory: env.SANDBOX_MEMORY_MB * 1024 * 1024,
+          NanoCpus: Math.round(env.SANDBOX_CPUS * 1e9),
+          PidsLimit: 256,
+          CapDrop: ['ALL'],
+          SecurityOpt: ['no-new-privileges'],
+        },
+      });
+    } catch (err) {
+      if (isImageMissing(err)) {
+        throw new ConfigurationError(
+          `Sandbox image "${image}" not found. Build it with \`npm run sandbox:build\`.`,
+        );
+      }
+      throw err;
+    }
 
     const containerId = container.id;
-    const emit = (stream: LogStream) =>
-      lineSink((line) => options.onLog?.(stream, line, containerId));
-    const stdout = emit('stdout');
-    const stderr = emit('stderr');
+    const sink = (stream: LogStream) =>
+      lineSink((line) => {
+        capture.add(stream, line);
+        options.onLog?.(stream, line, containerId);
+      });
+    const stdout = sink('stdout');
+    const stderr = sink('stderr');
 
     try {
-      const output = await container.attach({ stream: true, stdout: true, stderr: true });
-      this.docker.modem.demuxStream(output, stdout, stderr);
-      output.on('end', () => {
-        stdout.end();
-        stderr.end();
+      const attached = await container.attach({ stream: true, stdout: true, stderr: true });
+      const drained = new Promise<void>((resolve) => {
+        attached.once('end', resolve);
+        attached.once('close', resolve);
+        attached.once('error', () => resolve());
       });
+      this.docker.modem.demuxStream(attached, stdout, stderr);
 
       await container.start();
 
-      let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), timeoutMs);
-      });
-      const waitResult = (await Promise.race([container.wait(), timeout])) as {
-        StatusCode: number;
-      } | null;
-      clearTimeout(timer);
+      const waited = await Promise.race([
+        container.wait() as Promise<{ StatusCode: number }>,
+        delay(timeoutMs, null),
+      ]);
+      const timedOut = waited === null;
+      if (timedOut) await container.kill().catch(() => undefined);
 
-      if (waitResult === null) {
-        await container.kill().catch(() => undefined);
-      }
+      await Promise.race([drained, delay(STREAM_DRAIN_TIMEOUT_MS)]);
+      stdout.end();
+      stderr.end();
+      await Promise.all([finished(stdout), finished(stderr)]).catch(() => undefined);
 
       return {
         containerId,
-        exitCode: waitResult?.StatusCode ?? -1,
-        timedOut: waitResult === null,
+        exitCode: waited?.StatusCode ?? -1,
+        timedOut,
         durationMs: Date.now() - startedAt,
+        stdout: capture.text('stdout'),
+        stderr: capture.text('stderr'),
+        output: capture.text('all'),
       };
     } finally {
       await container

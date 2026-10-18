@@ -4,6 +4,7 @@ import { createDefaultAgents } from '../agents/pipeline.js';
 import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
 import { createRedisConnection } from '../lib/redis.js';
+import { SandboxWorkspace } from '../sandbox/sandboxWorkspace.js';
 import type { Services } from '../services.js';
 import { INCIDENT_QUEUE_NAME, type IncidentJobData } from './incidentQueue.js';
 
@@ -11,8 +12,8 @@ export function startIncidentWorker(services: Services): Worker<IncidentJobData,
   const orchestrator = new Orchestrator({
     eventBus: services.eventBus,
     incidentStore: services.incidentStore,
-    sandbox: services.sandbox,
-    agents: createDefaultAgents(),
+    agents: createDefaultAgents(new SandboxWorkspace(services.sandbox)),
+    maxPatchRetries: env.PATCH_MAX_RETRIES,
   });
 
   const connection = createRedisConnection('worker');
@@ -23,7 +24,9 @@ export function startIncidentWorker(services: Services): Worker<IncidentJobData,
   );
 
   worker.on('closed', () => void connection.quit());
-  worker.on('completed', (job) => logger.info({ jobId: job.id }, 'Incident job completed'));
+  worker.on('completed', (job, outcome) =>
+    logger.info({ jobId: job.id, ...outcome }, 'Incident job completed'),
+  );
   worker.on('failed', (job, err) =>
     logger.error({ jobId: job?.id, attempts: job?.attemptsMade, err }, 'Incident job failed'),
   );

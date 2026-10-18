@@ -10,7 +10,9 @@ export function createRedisConnection(name: string): Redis {
     enableReadyCheck: true,
   });
 
-  connection.on('error', (err) => logger.error({ err, connection: name }, 'Redis connection error'));
+  connection.on('error', (err) =>
+    logger.error({ err, connection: name }, 'Redis connection error'),
+  );
 
   return connection;
 }

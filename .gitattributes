@@ -1,0 +1,4 @@
+# Sources are copied into Linux containers; keep LF regardless of the host OS.
+* text=auto eol=lf
+*.png binary
+*.ico binary

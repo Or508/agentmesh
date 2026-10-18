@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type { MeshEvent } from '../types.ts';
 
+function agentLabel(agent: string, attempt?: number): string {
+  return attempt ? `[${agent} #${attempt}]` : `[${agent}]`;
+}
+
 function describe(event: MeshEvent): string {
   switch (event.type) {
     case 'incident.created':
@@ -8,23 +12,37 @@ function describe(event: MeshEvent): string {
     case 'incident.status':
       return `status → ${event.status}${event.error ? ` (${event.error})` : ''}`;
     case 'agent.started':
-      return `[${event.agent}] started`;
+      return `${agentLabel(event.agent, event.attempt)} started`;
     case 'agent.completed':
-      return `[${event.agent}] ${event.summary}`;
+      return `${agentLabel(event.agent, event.attempt)} ${event.summary}`;
     case 'agent.failed':
-      return `[${event.agent}] failed: ${event.error}`;
+      return `${agentLabel(event.agent, event.attempt)} failed: ${event.error}`;
     case 'sandbox.log':
-      return `${event.containerId.slice(0, 12)} ${event.stream}: ${event.line}`;
+      return `${event.phase}${event.attempt ? `#${event.attempt}` : ''} ${event.containerId.slice(0, 12)} ${event.stream}: ${event.line}`;
+    case 'reproduction.completed':
+      return event.reproduced
+        ? `failure reproduced (exit ${event.exitCode}, ${event.durationMs} ms)`
+        : `failure NOT reproduced (tests passed in ${event.durationMs} ms)`;
+    case 'analysis.completed':
+      return `root cause (${event.confidence}): ${event.rootCause}`;
     case 'patch.proposed':
-      return `patch proposed for ${event.files.join(', ')}`;
+      return event.rejection
+        ? `patch #${event.attempt} rejected: ${event.rejection}`
+        : `patch #${event.attempt} proposed for ${event.files.join(', ')}`;
+    case 'patch.verification':
+      return `patch #${event.attempt} ${event.passed ? 'PASSED' : 'FAILED'} verification${event.reason ? `: ${event.reason.split('\n')[0]}` : ''}`;
   }
 }
 
 function tone(event: MeshEvent): string {
   if (event.type === 'agent.failed') return 'text-rose-400';
+  if (event.type === 'patch.verification')
+    return event.passed ? 'text-emerald-300 font-semibold' : 'text-rose-400 font-semibold';
   if (event.type === 'sandbox.log' && event.stream === 'stderr') return 'text-amber-300';
   if (event.type === 'sandbox.log') return 'text-slate-400';
   if (event.type === 'agent.completed') return 'text-emerald-300';
+  if (event.type === 'analysis.completed' || event.type === 'patch.proposed')
+    return 'text-violet-300';
   return 'text-slate-200';
 }
 

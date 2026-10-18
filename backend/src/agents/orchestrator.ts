@@ -1,65 +1,148 @@
-import type { Job } from 'bullmq';
-import type { AgentRole } from '../domain/events.js';
-import type { IncidentStatus } from '../domain/incident.js';
+import { UnrecoverableError, type Job } from 'bullmq';
+import type { IncidentEventInput } from '../domain/events.js';
+import type { IncidentResolution, IncidentStatus } from '../domain/incident.js';
 import type { EventBus } from '../events/eventBus.js';
 import type { IncidentStore } from '../incidents/incidentStore.js';
+import { ConfigurationError, errorMessage } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import type { IncidentJobData } from '../queue/incidentQueue.js';
-import type { SandboxRunner } from '../sandbox/sandboxRunner.js';
-import type { Agent, AgentContext, AgentResult } from './types.js';
+import type { Agent, AgentContext, AgentSet, PatchAttempt } from './types.js';
 
 export interface OrchestratorDeps {
-  eventBus: EventBus;
-  incidentStore: IncidentStore;
-  sandbox: SandboxRunner;
-  agents: Agent[];
+  eventBus: Pick<EventBus, 'publish'>;
+  incidentStore: Pick<IncidentStore, 'updateStatus' | 'setResolution'>;
+  agents: AgentSet;
+  maxPatchRetries: number;
 }
 
 export interface IncidentOutcome {
   incidentId: string;
-  status: Extract<IncidentStatus, 'resolved'>;
-  results: Partial<Record<AgentRole, AgentResult>>;
+  status: Extract<IncidentStatus, 'resolved' | 'unreproducible' | 'failed'>;
+  attempts: number;
 }
 
+type ProgressJob = Pick<Job<IncidentJobData>, 'id' | 'data' | 'updateProgress'>;
+
+/**
+ * Drives the agent pipeline:
+ *   triage → reproducer → root-cause → (patcher → verifier) × (1 + maxPatchRetries)
+ * Each failed verification feeds its output back to the patcher for the next attempt.
+ */
 export class Orchestrator {
   constructor(private readonly deps: OrchestratorDeps) {}
 
-  async run(job: Job<IncidentJobData>): Promise<IncidentOutcome> {
+  async run(job: ProgressJob): Promise<IncidentOutcome> {
     const { incidentId, payload } = job.data;
-    const { eventBus, agents } = this.deps;
+    const { agents, maxPatchRetries } = this.deps;
     const log = logger.child({ incidentId, jobId: job.id });
+    const maxAttempts = 1 + maxPatchRetries;
 
+    const emit = async (event: IncidentEventInput) => {
+      await this.deps.eventBus.publish({ ...event, incidentId });
+    };
     const context: AgentContext = {
       incidentId,
       payload,
-      sandbox: this.deps.sandbox,
-      artifacts: {},
-      emit: async (event) => {
-        await eventBus.publish({ ...event, incidentId });
+      state: { attempt: 0, attempts: [] },
+      emit,
+      emitNonBlocking: (event) => {
+        emit(event).catch((err: unknown) => log.warn({ err }, 'Failed to publish event'));
       },
     };
+    const progress = (fraction: number) => job.updateProgress(Math.round(fraction * 100));
 
-    for (const [index, agent] of agents.entries()) {
-      await this.setStatus(incidentId, agent.status);
-      await context.emit({ type: 'agent.started', agent: agent.role });
-      log.info({ agent: agent.role }, 'Agent started');
+    try {
+      await this.runAgent(agents.triage, context);
+      await progress(0.1);
 
-      try {
-        const result = await agent.run(context);
-        context.artifacts[agent.role] = result;
-        await context.emit({ type: 'agent.completed', agent: agent.role, summary: result.summary });
-        await job.updateProgress(Math.round(((index + 1) / agents.length) * 100));
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        log.error({ err, agent: agent.role }, 'Agent failed');
-        await context.emit({ type: 'agent.failed', agent: agent.role, error: message });
-        await this.setStatus(incidentId, 'failed', message);
-        throw err;
+      await this.runAgent(agents.reproducer, context);
+      await progress(0.25);
+      if (context.state.reproduction?.passed) {
+        await this.finish(incidentId, 'unreproducible', { verified: false, attempts: 0 });
+        return { incidentId, status: 'unreproducible', attempts: 0 };
       }
-    }
 
-    await this.setStatus(incidentId, 'resolved');
-    return { incidentId, status: 'resolved', results: context.artifacts };
+      await this.runAgent(agents.rootCause, context);
+      await progress(0.4);
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        context.state.attempt = attempt;
+        await this.runAgent(agents.patcher, context);
+        await this.runAgent(agents.verifier, context);
+        await progress(0.4 + (0.6 * attempt) / maxAttempts);
+
+        const latest = context.state.attempts.at(-1);
+        if (latest?.verification?.passed) {
+          await this.finish(incidentId, 'resolved', this.resolution(context, latest, true));
+          return { incidentId, status: 'resolved', attempts: attempt };
+        }
+        log.info({ attempt, maxAttempts }, 'Patch failed verification');
+      }
+
+      const message = `No patch passed verification after ${maxAttempts} attempt(s)`;
+      const latest = context.state.attempts.at(-1);
+      await this.finish(
+        incidentId,
+        'failed',
+        latest ? this.resolution(context, latest, false) : { verified: false, attempts: 0 },
+        message,
+      );
+      return { incidentId, status: 'failed', attempts: maxAttempts };
+    } catch (err) {
+      const message = errorMessage(err);
+      log.error({ err }, 'Incident pipeline failed');
+      await this.setStatus(incidentId, 'failed', message);
+      throw err instanceof ConfigurationError ? new UnrecoverableError(message) : err;
+    }
+  }
+
+  private async runAgent(agent: Agent, context: AgentContext) {
+    const attempt = context.state.attempt > 0 ? { attempt: context.state.attempt } : {};
+    await this.setStatus(context.incidentId, agent.status);
+    await context.emit({ type: 'agent.started', agent: agent.role, ...attempt });
+
+    try {
+      const result = await agent.run(context);
+      await context.emit({
+        type: 'agent.completed',
+        agent: agent.role,
+        summary: result.summary,
+        ...attempt,
+      });
+    } catch (err) {
+      await context.emit({
+        type: 'agent.failed',
+        agent: agent.role,
+        error: errorMessage(err),
+        ...attempt,
+      });
+      throw err;
+    }
+  }
+
+  private resolution(
+    context: AgentContext,
+    attempt: PatchAttempt,
+    verified: boolean,
+  ): IncidentResolution {
+    return {
+      verified,
+      attempts: context.state.attempts.length,
+      ...(context.state.rootCause && { rootCause: context.state.rootCause.rootCause }),
+      explanation: attempt.explanation,
+      diff: attempt.diff,
+      changedFiles: attempt.files,
+    };
+  }
+
+  private async finish(
+    incidentId: string,
+    status: IncidentOutcome['status'],
+    resolution: IncidentResolution,
+    error?: string,
+  ) {
+    await this.deps.incidentStore.setResolution(incidentId, resolution);
+    await this.setStatus(incidentId, status, error);
   }
 
   private async setStatus(incidentId: string, status: IncidentStatus, error?: string) {

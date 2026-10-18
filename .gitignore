@@ -12,6 +12,10 @@ coverage/
 .env.*
 !.env.example
 
+# Local scratch / smoke scripts
+*.tmp.ts
+*.tmp.js
+
 # Logs
 logs/
 *.log

@@ -4,9 +4,18 @@ import { env } from '../config/env.js';
 export const logger = pino({
   level: env.LOG_LEVEL,
   base: { service: 'agentmesh-backend' },
-  redact: ['req.headers.authorization', 'req.headers.cookie', '*.LLM_API_KEY'],
+  redact: [
+    'req.headers.authorization',
+    'req.headers.cookie',
+    '*.OPENAI_API_KEY',
+    '*.ANTHROPIC_API_KEY',
+    '*.GEMINI_API_KEY',
+  ],
   ...(env.NODE_ENV === 'development' && {
-    transport: { target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:HH:MM:ss' } },
+    transport: {
+      target: 'pino-pretty',
+      options: { colorize: true, translateTime: 'SYS:HH:MM:ss' },
+    },
   }),
 });
 

@@ -1,0 +1,50 @@
+import type { EventOf, IncidentStatus, MeshEvent } from '../types.ts';
+
+export interface AttemptView {
+  attempt: number;
+  proposal?: EventOf<'patch.proposed'>;
+  verification?: EventOf<'patch.verification'>;
+}
+
+export interface ResolutionView {
+  reproduction?: EventOf<'reproduction.completed'>;
+  analysis?: EventOf<'analysis.completed'>;
+  attempts: AttemptView[];
+  status?: IncidentStatus;
+  error?: string;
+}
+
+/** Folds an incident's event stream into the latest reproduction, analysis and patch attempts. */
+export function deriveResolution(events: MeshEvent[]): ResolutionView {
+  const view: ResolutionView = { attempts: [] };
+  const attempts = new Map<number, AttemptView>();
+  const attemptFor = (n: number) => {
+    let entry = attempts.get(n);
+    if (!entry) attempts.set(n, (entry = { attempt: n }));
+    return entry;
+  };
+
+  for (const event of events) {
+    switch (event.type) {
+      case 'reproduction.completed':
+        view.reproduction = event;
+        break;
+      case 'analysis.completed':
+        view.analysis = event;
+        break;
+      case 'patch.proposed':
+        attemptFor(event.attempt).proposal = event;
+        break;
+      case 'patch.verification':
+        attemptFor(event.attempt).verification = event;
+        break;
+      case 'incident.status':
+        view.status = event.status;
+        view.error = event.error;
+        break;
+    }
+  }
+
+  view.attempts = [...attempts.values()].sort((a, b) => a.attempt - b.attempt);
+  return view;
+}

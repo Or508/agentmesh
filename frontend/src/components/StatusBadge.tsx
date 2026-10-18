@@ -8,6 +8,7 @@ const STATUS_STYLES: Record<IncidentStatus, string> = {
   patching: 'bg-amber-500/15 text-amber-300',
   verifying: 'bg-amber-500/15 text-amber-300',
   resolved: 'bg-emerald-500/15 text-emerald-300',
+  unreproducible: 'bg-amber-500/15 text-amber-200',
   failed: 'bg-rose-500/15 text-rose-300',
 };
 

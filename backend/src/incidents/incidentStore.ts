@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import type {
   Incident,
   IncidentPayload,
+  IncidentResolution,
   IncidentStatus,
   IncidentSummary,
 } from '../domain/incident.js';
@@ -54,15 +55,21 @@ export class IncidentStore {
   }
 
   async updateStatus(id: string, status: IncidentStatus, error?: string): Promise<Incident | null> {
+    return this.update(id, { status, ...(error !== undefined && { error }) });
+  }
+
+  async setResolution(id: string, resolution: IncidentResolution): Promise<Incident | null> {
+    return this.update(id, { resolution });
+  }
+
+  private async update(
+    id: string,
+    changes: Partial<Pick<Incident, 'status' | 'error' | 'resolution'>>,
+  ): Promise<Incident | null> {
     const incident = await this.get(id);
     if (!incident) return null;
 
-    const updated: Incident = {
-      ...incident,
-      status,
-      updatedAt: new Date().toISOString(),
-      ...(error !== undefined && { error }),
-    };
+    const updated: Incident = { ...incident, ...changes, updatedAt: new Date().toISOString() };
     await this.redis.set(recordKey(id), JSON.stringify(updated));
     return updated;
   }

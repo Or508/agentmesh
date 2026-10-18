@@ -8,6 +8,7 @@ export const INCIDENT_STATUSES = [
   'patching',
   'verifying',
   'resolved',
+  'unreproducible',
   'failed',
 ] as const;
 
@@ -36,6 +37,15 @@ export const incidentPayloadSchema = z.object({
 export type IncidentPayload = z.infer<typeof incidentPayloadSchema>;
 export type IncidentPayloadInput = z.input<typeof incidentPayloadSchema>;
 
+export interface IncidentResolution {
+  verified: boolean;
+  attempts: number;
+  rootCause?: string;
+  explanation?: string;
+  diff?: string;
+  changedFiles?: string[];
+}
+
 export interface Incident {
   id: string;
   title: string;
@@ -44,6 +54,7 @@ export interface Incident {
   createdAt: string;
   updatedAt: string;
   error?: string;
+  resolution?: IncidentResolution;
   payload: IncidentPayload;
 }
 

@@ -1,19 +1,60 @@
 import type { AgentRole, IncidentEventInput } from '../domain/events.js';
 import type { IncidentPayload, IncidentStatus } from '../domain/incident.js';
-import type { SandboxRunner } from '../sandbox/sandboxRunner.js';
+import type { SourceFile, TestRunResult } from '../sandbox/sandboxWorkspace.js';
+
+export interface TriageReport {
+  failingTests: string[];
+  errorSignatures: string[];
+}
+
+export interface RootCauseReport {
+  summary: string;
+  rootCause: string;
+  suspectedFiles: string[];
+  confidence: 'low' | 'medium' | 'high';
+}
+
+export interface VerificationReport {
+  passed: boolean;
+  applied: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  output: string;
+  reason?: string;
+}
+
+export interface PatchAttempt {
+  attempt: number;
+  explanation: string;
+  diff: string;
+  files: string[];
+  /** Set when the proposal was invalid (e.g. touched tests) and never reached the sandbox. */
+  rejection?: string;
+  verification?: VerificationReport;
+}
+
+/** Shared, typed scratchpad that agents read from and write to as the pipeline progresses. */
+export interface PipelineState {
+  attempt: number;
+  triage?: TriageReport;
+  reproduction?: TestRunResult;
+  sources?: SourceFile[];
+  rootCause?: RootCauseReport;
+  attempts: PatchAttempt[];
+}
 
 export interface AgentResult {
   summary: string;
-  data?: Record<string, unknown>;
 }
 
 export interface AgentContext {
   readonly incidentId: string;
   readonly payload: IncidentPayload;
-  readonly sandbox: SandboxRunner;
-  /** Outputs of agents that already ran in this pipeline, keyed by role. */
-  readonly artifacts: Partial<Record<AgentRole, AgentResult>>;
+  readonly state: PipelineState;
   emit(event: IncidentEventInput): Promise<void>;
+  /** Fire-and-forget emit for high-volume events (log lines); failures are logged, not thrown. */
+  emitNonBlocking(event: IncidentEventInput): void;
 }
 
 export interface Agent {
@@ -21,4 +62,12 @@ export interface Agent {
   /** Incident status reported while this agent is running. */
   readonly status: IncidentStatus;
   run(context: AgentContext): Promise<AgentResult>;
+}
+
+export interface AgentSet {
+  triage: Agent;
+  reproducer: Agent;
+  rootCause: Agent;
+  patcher: Agent;
+  verifier: Agent;
 }

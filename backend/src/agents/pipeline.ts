@@ -1,24 +1,23 @@
-import type { AgentRole } from '../domain/events.js';
-import type { IncidentStatus } from '../domain/incident.js';
-import type { Agent } from './types.js';
+import { createLlmClient } from '../llm/providers.js';
+import type { LlmClient } from '../llm/types.js';
+import type { SandboxWorkspace } from '../sandbox/sandboxWorkspace.js';
+import { createPatcherAgent } from './patcherAgent.js';
+import { createReproducerAgent } from './reproducerAgent.js';
+import { createRootCauseAgent } from './rootCauseAgent.js';
+import { createTriageAgent } from './triageAgent.js';
+import type { AgentSet } from './types.js';
+import { createVerifierAgent } from './verifierAgent.js';
 
-function placeholderAgent(role: AgentRole, status: IncidentStatus, purpose: string): Agent {
+export function createDefaultAgents(workspace: SandboxWorkspace): AgentSet {
+  let llm: LlmClient | undefined;
+  // Resolved lazily so the API can boot (and reproduce failures) without an LLM key configured.
+  const getLlm = () => (llm ??= createLlmClient());
+
   return {
-    role,
-    status,
-    async run() {
-      return { summary: `${purpose} (placeholder: not yet implemented)` };
-    },
+    triage: createTriageAgent(),
+    reproducer: createReproducerAgent(workspace),
+    rootCause: createRootCauseAgent(getLlm),
+    patcher: createPatcherAgent(getLlm, workspace.sourceDirs),
+    verifier: createVerifierAgent(workspace),
   };
-}
-
-/** Ordered pipeline executed for every incident. Replace placeholders with real agents. */
-export function createDefaultAgents(): Agent[] {
-  return [
-    placeholderAgent('triage', 'triaging', 'Classify incident and extract failing signals'),
-    placeholderAgent('reproducer', 'reproducing', 'Reproduce the failure inside a sandbox'),
-    placeholderAgent('root-cause', 'analyzing', 'Identify the root cause from logs and code'),
-    placeholderAgent('patcher', 'patching', 'Generate a candidate patch'),
-    placeholderAgent('verifier', 'verifying', 'Apply the patch and re-run tests in a sandbox'),
-  ];
 }
