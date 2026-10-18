@@ -1,8 +1,15 @@
 export type LlmProvider = 'openai' | 'anthropic' | 'gemini';
 
+export interface LlmImage {
+  mimeType: string;
+  /** Base64 payload without a data-URL prefix. */
+  data: string;
+}
+
 export interface LlmRequest {
   system: string;
   user: string;
+  images?: LlmImage[];
   maxOutputTokens?: number;
 }
 

@@ -280,6 +280,7 @@ Backend environment variables (validated at startup in `backend/src/config/env.t
 | `SANDBOX_CPUS`               | `1`                         | CPU quota per sandbox container                                                               |
 | `LLM_PROVIDER`               | `openai`                    | `openai`, `anthropic` or `gemini`                                                             |
 | `LLM_MODEL`                  | per provider                | Defaults: `gpt-4o`, `claude-sonnet-4-5`, `gemini-2.5-pro`                                     |
+| `VISION_MODEL`               | `gemini-2.5-flash`          | Gemini model that reads incident screenshots (`GEMINI_API_KEY` required)                     |
 | `OPENAI_API_KEY`             | _(empty)_                   | Required when `LLM_PROVIDER=openai`                                                           |
 | `OPENAI_BASE_URL`            | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint (Azure, vLLM, LiteLLM, …)                                      |
 | `ANTHROPIC_API_KEY`          | _(empty)_                   | Required when `LLM_PROVIDER=anthropic`                                                        |
@@ -319,6 +320,7 @@ Incident payload schema (`backend/src/domain/incident.ts`):
   logs?: string;                                  // up to 500 KB
   failingTests?: { name: string; file?: string; error?: string }[];
   metadata?: Record<string, unknown>;
+  screenshot?: string;                            // data:image/png;base64,... optional
 }
 ```
 
@@ -335,6 +337,7 @@ All events share `{ id, incidentId, timestamp }` and are discriminated by `type`
 | `agent.failed`           | `agent`, `error`, `attempt?`                                                    |
 | `sandbox.log`            | `phase` (`reproduce`/`verify`), `containerId`, `stream`, `line`, `attempt?`     |
 | `reproduction.completed` | `reproduced`, `exitCode`, `timedOut`, `durationMs`                              |
+| `triage.vision_analyzed` | `defect`, `texts`, `suspectedFiles`, `keywords`                                 |
 | `analysis.completed`     | `rootCause`, `suspectedFiles`, `confidence`                                     |
 | `patch.proposed`         | `attempt`, `explanation`, `diff`, `files`, `rejection?`                         |
 | `patch.verification`     | `attempt`, `passed`, `applied`, `exitCode`, `timedOut`, `durationMs`, `reason?` |

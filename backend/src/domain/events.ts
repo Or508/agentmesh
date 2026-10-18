@@ -72,6 +72,13 @@ export type MeshEvent = EventBase &
         attempt?: number;
       }
     | {
+        type: 'triage.vision_analyzed';
+        defect: string;
+        texts: string[];
+        suspectedFiles: string[];
+        keywords: string[];
+      }
+    | {
         type: 'reproduction.completed';
         reproduced: boolean;
         exitCode: number;

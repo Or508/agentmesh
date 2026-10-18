@@ -37,6 +37,8 @@ export interface CreateIncidentInput {
   source?: IncidentSummary['source'];
   logs?: string;
   failingTests?: { name: string; file?: string; error?: string }[];
+  /** `data:image/...;base64,...` screenshot of the bug. */
+  screenshot?: string;
 }
 
 export type SandboxPhase = 'reproduce' | 'inspect' | 'verify' | 'regression';
@@ -99,6 +101,13 @@ export type MeshEvent = EventBase &
         stream: 'stdout' | 'stderr';
         line: string;
         attempt?: number;
+      }
+    | {
+        type: 'triage.vision_analyzed';
+        defect: string;
+        texts: string[];
+        suspectedFiles: string[];
+        keywords: string[];
       }
     | {
         type: 'reproduction.completed';

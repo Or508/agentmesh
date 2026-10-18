@@ -68,7 +68,16 @@ class OpenAiClient implements LlmClient {
     private readonly apiKey: string,
   ) {}
 
-  async completeJson({ system, user, maxOutputTokens }: LlmRequest): Promise<string> {
+  async completeJson({ system, user, images, maxOutputTokens }: LlmRequest): Promise<string> {
+    const userContent = images?.length
+      ? [
+          { type: 'text', text: user },
+          ...images.map((image) => ({
+            type: 'image_url',
+            image_url: { url: `data:${image.mimeType};base64,${image.data}` },
+          })),
+        ]
+      : user;
     const data = (await postJson(
       `${env.OPENAI_BASE_URL.replace(/\/$/, '')}/chat/completions`,
       { authorization: `Bearer ${this.apiKey}` },
@@ -76,7 +85,7 @@ class OpenAiClient implements LlmClient {
         model: this.model,
         messages: [
           { role: 'system', content: system },
-          { role: 'user', content: user },
+          { role: 'user', content: userContent },
         ],
         response_format: { type: 'json_object' },
         max_completion_tokens: maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
@@ -96,7 +105,16 @@ class AnthropicClient implements LlmClient {
     private readonly apiKey: string,
   ) {}
 
-  async completeJson({ system, user, maxOutputTokens }: LlmRequest): Promise<string> {
+  async completeJson({ system, user, images, maxOutputTokens }: LlmRequest): Promise<string> {
+    const content = images?.length
+      ? [
+          ...images.map((image) => ({
+            type: 'image',
+            source: { type: 'base64', media_type: image.mimeType, data: image.data },
+          })),
+          { type: 'text', text: user },
+        ]
+      : user;
     const data = (await postJson(
       'https://api.anthropic.com/v1/messages',
       { 'x-api-key': this.apiKey, 'anthropic-version': '2023-06-01' },
@@ -104,7 +122,7 @@ class AnthropicClient implements LlmClient {
         model: this.model,
         system,
         max_tokens: maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
-        messages: [{ role: 'user', content: user }],
+        messages: [{ role: 'user', content }],
       },
     )) as { content?: { type: string; text?: string }[] };
 
@@ -115,6 +133,21 @@ class AnthropicClient implements LlmClient {
     if (!text) throw new LlmError('Anthropic response contained no text content');
     return text;
   }
+}
+
+/** Gemini `generateContent` user turn, with screenshot bytes as `inlineData`. */
+export function geminiContents(user: string, images: LlmRequest['images'] = []) {
+  return [
+    {
+      role: 'user' as const,
+      parts: [
+        { text: user },
+        ...(images ?? []).map((image) => ({
+          inlineData: { mimeType: image.mimeType, data: image.data },
+        })),
+      ],
+    },
+  ];
 }
 
 const GEMINI_MODEL_FALLBACKS: Record<string, string[]> = {
@@ -131,12 +164,12 @@ class GeminiClient implements LlmClient {
     private readonly apiKey: string,
   ) {}
 
-  async completeJson({ system, user, maxOutputTokens }: LlmRequest): Promise<string> {
+  async completeJson({ system, user, images, maxOutputTokens }: LlmRequest): Promise<string> {
     const models = [this.model, ...(GEMINI_MODEL_FALLBACKS[this.model] ?? [])];
     let lastError: unknown;
     for (const model of models) {
       try {
-        return await this.generate(model, system, user, maxOutputTokens);
+        return await this.generate(model, system, user, images ?? [], maxOutputTokens);
       } catch (err) {
         lastError = err;
         const missing = err instanceof LlmError && err.status === 404;
@@ -154,6 +187,7 @@ class GeminiClient implements LlmClient {
     model: string,
     system: string,
     user: string,
+    images: LlmRequest['images'] = [],
     maxOutputTokens?: number,
   ): Promise<string> {
     const data = (await postJson(
@@ -161,7 +195,7 @@ class GeminiClient implements LlmClient {
       { 'x-goog-api-key': this.apiKey },
       {
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: user }] }],
+        contents: geminiContents(user, images),
         generationConfig: {
           responseMimeType: 'application/json',
           maxOutputTokens: maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
@@ -210,4 +244,13 @@ export function createLlmClient(provider: LlmProvider = env.LLM_PROVIDER): LlmCl
     case 'gemini':
       return new GeminiClient(model, apiKey);
   }
+}
+
+/** Screenshot triage always uses Gemini vision, independent of LLM_PROVIDER. */
+export function createVisionClient(): LlmClient {
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new ConfigurationError('GEMINI_API_KEY must be set to analyze incident screenshots');
+  }
+  return new GeminiClient(env.VISION_MODEL, apiKey);
 }

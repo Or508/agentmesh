@@ -4,10 +4,15 @@ import type { OpenedPullRequest } from '../github/publisher.js';
 import type { FileChange } from '../patching/diff.js';
 import type { SourceFile, TestRunResult } from '../sandbox/sandboxWorkspace.js';
 import type { VerificationFeedback } from './verificationFeedback.js';
+import type { VisionInsight } from './vision.js';
 
 export interface TriageReport {
   failingTests: string[];
   errorSignatures: string[];
+  /** Present when the incident included a screenshot. */
+  vision?: VisionInsight;
+  /** Sandbox paths ranked against the vision insight. Filled once sources are loaded. */
+  matchedFiles?: string[];
 }
 
 export interface RootCauseReport {

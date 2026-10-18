@@ -4,6 +4,7 @@ import { prioritizeFiles, renderModuleGraph } from '../patching/imports.js';
 import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
 import type { PatchAttempt, RootCauseReport } from './types.js';
 import { formatVerificationFeedback } from './verificationFeedback.js';
+import type { VisionInsight } from './vision.js';
 
 const MAX_TEST_OUTPUT_CHARS = 12_000;
 const MAX_INCIDENT_LOG_CHARS = 6_000;
@@ -11,7 +12,8 @@ const MAX_ATTEMPT_OUTPUT_CHARS = 4_000;
 const MAX_SOURCE_CHARS = 100_000;
 
 export const ROOT_CAUSE_SYSTEM_PROMPT = `You are a senior software engineer performing root-cause analysis of a failing test suite.
-You are given the incident report, the real test output captured in an isolated sandbox, the project files, and a local module graph.
+You are given the incident report, an optional visual defect from a screenshot, the real test output captured in an isolated sandbox, the project files, and a local module graph.
+When a visual defect is included, treat its visible text and suspected components as evidence for which source file owns the bug.
 Reason across files when needed: a bug in one module may be caused by a callee, caller, or shared helper.
 Identify the precise defect in the SOURCE code (tests are the specification and are assumed correct).
 
@@ -30,6 +32,7 @@ Rules:
 - Keep the change minimal: preserve existing style, exports, and unrelated behaviour.
 - Return the COMPLETE new content of every file you change (not a diff, no placeholders or ellipses).
 - Only use file paths that appear in the provided project files.
+- When a visual defect is included, the change must address that visible failure as well as the failing tests.
 
 Respond with ONLY a JSON object of this exact shape:
 {
@@ -65,19 +68,38 @@ function renderIncident(payload: IncidentPayload): string {
     .join('\n\n');
 }
 
+function renderVision(vision?: VisionInsight): string {
+  if (!vision) return '';
+  return [
+    '## Visual defect (from the attached screenshot)',
+    vision.defect,
+    vision.texts.length ? `Visible text: ${vision.texts.join(' | ')}` : '',
+    vision.keywords.length ? `Keywords: ${vision.keywords.join(', ')}` : '',
+    vision.suspectedFiles.length
+      ? `Components or files suggested by the UI: ${vision.suspectedFiles.join(', ')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function rootCausePrompt(
   payload: IncidentPayload,
   testOutput: string,
   files: SourceFile[],
   suspected: string[] = [],
+  vision?: VisionInsight,
 ) {
   const ordered = prioritizeFiles(files, suspected);
   return [
     `## Incident\n${renderIncident(payload)}`,
+    renderVision(vision),
     `## Sandbox test output\n\`\`\`\n${tail(testOutput, MAX_TEST_OUTPUT_CHARS)}\n\`\`\``,
     `## Local module graph\n${renderModuleGraph(ordered)}`,
     `## Project files (suspected files and their importers/callees first)\n${renderFiles(ordered)}`,
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export function patcherPrompt(
@@ -86,6 +108,7 @@ export function patcherPrompt(
   files: SourceFile[],
   rootCause: RootCauseReport,
   previousAttempts: PatchAttempt[],
+  vision?: VisionInsight,
 ) {
   const history = previousAttempts.map((attempt) => {
     const feedback =
@@ -105,6 +128,7 @@ export function patcherPrompt(
 
   return [
     `## Incident\n${renderIncident(payload)}`,
+    renderVision(vision),
     `## Root cause analysis\n${rootCause.rootCause}\nSuspected files: ${rootCause.suspectedFiles.join(', ') || 'n/a'}`,
     `## Sandbox test output (before fix)\n\`\`\`\n${tail(testOutput, MAX_TEST_OUTPUT_CHARS)}\n\`\`\``,
     history.length

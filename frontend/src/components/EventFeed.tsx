@@ -29,6 +29,8 @@ function describe(event: MeshEvent): string {
       return `sandbox ${event.phase} timed out after ${event.durationMs} ms (exit ${event.exitCode})`;
     case 'sandbox.log':
       return `${event.phase}${event.attempt ? `#${event.attempt}` : ''} ${event.containerId.slice(0, 12)} ${event.stream}: ${event.line}`;
+    case 'triage.vision_analyzed':
+      return `vision: ${event.defect}${event.texts.length ? ` · text: ${event.texts.join(', ')}` : ''}${event.suspectedFiles.length ? ` · files: ${event.suspectedFiles.join(', ')}` : ''}`;
     case 'reproduction.completed':
       return event.reproduced
         ? `failure reproduced (exit ${event.exitCode}, ${event.durationMs} ms)`
@@ -55,7 +57,11 @@ function tone(event: MeshEvent): string {
   if (event.type === 'sandbox.log') return 'text-slate-400';
   if (event.type === 'agent.completed') return 'text-emerald-300';
   if (event.type === 'pr.opened') return 'text-indigo-300';
-  if (event.type === 'analysis.completed' || event.type === 'patch.proposed')
+  if (
+    event.type === 'analysis.completed' ||
+    event.type === 'patch.proposed' ||
+    event.type === 'triage.vision_analyzed'
+  )
     return 'text-violet-300';
   return 'text-slate-200';
 }

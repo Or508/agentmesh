@@ -50,6 +50,8 @@ const envSchema = z.object({
 
   LLM_PROVIDER: z.enum(['openai', 'anthropic', 'gemini']).default('openai'),
   LLM_MODEL: optionalString,
+  /** Gemini model used to read incident screenshots. */
+  VISION_MODEL: z.string().min(1).default('gemini-2.5-flash'),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(8_192),
   OPENAI_API_KEY: optionalString,

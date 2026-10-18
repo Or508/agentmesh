@@ -27,6 +27,7 @@ export function createPatcherAgent(getLlm: () => LlmClient, allowedDirs: readonl
           state.sources,
           state.rootCause,
           state.attempts,
+          state.triage?.vision,
         ),
       });
 

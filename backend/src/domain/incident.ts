@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseScreenshot, SCREENSHOT_MAX_CHARS } from './screenshot.js';
 
 export const INCIDENT_STATUSES = [
   'queued',
@@ -33,6 +34,22 @@ export const incidentPayloadSchema = z.object({
   logs: z.string().max(500_000).default(''),
   failingTests: z.array(failingTestSchema).max(500).default([]),
   metadata: z.record(z.string(), z.unknown()).default({}),
+  /** Image data URL (`data:image/png;base64,...`). Omitted when the incident is text-only. */
+  screenshot: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z
+      .string()
+      .max(SCREENSHOT_MAX_CHARS)
+      .refine((value) => {
+        try {
+          parseScreenshot(value);
+          return true;
+        } catch {
+          return false;
+        }
+      }, 'screenshot must be a base64 image data URL (png, jpeg, webp, or gif)')
+      .optional(),
+  ),
 });
 
 export type IncidentPayload = z.infer<typeof incidentPayloadSchema>;
