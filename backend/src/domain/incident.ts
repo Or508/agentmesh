@@ -7,6 +7,7 @@ export const INCIDENT_STATUSES = [
   'analyzing',
   'patching',
   'verifying',
+  'publishing',
   'resolved',
   'unreproducible',
   'failed',
@@ -44,6 +45,11 @@ export interface IncidentResolution {
   explanation?: string;
   diff?: string;
   changedFiles?: string[];
+  pullRequest?: {
+    url: string;
+    number: number;
+    branch: string;
+  };
 }
 
 export interface Incident {

@@ -26,7 +26,7 @@ type ProgressJob = Pick<Job<IncidentJobData>, 'id' | 'data' | 'updateProgress'>;
 /**
  * Drives the agent pipeline:
  *   triage → reproducer → root-cause → (patcher → verifier) × (1 + maxPatchRetries)
- * Each failed verification feeds its output back to the patcher for the next attempt.
+ *   → pr-agent (after a verified patch)
  */
 export class Orchestrator {
   constructor(private readonly deps: OrchestratorDeps) {}
@@ -52,6 +52,7 @@ export class Orchestrator {
     const progress = (fraction: number) => job.updateProgress(Math.round(fraction * 100));
 
     try {
+      await emit({ type: 'pipeline.started', maxPatchRetries });
       await this.runAgent(agents.triage, context);
       await progress(0.1);
 
@@ -69,10 +70,15 @@ export class Orchestrator {
         context.state.attempt = attempt;
         await this.runAgent(agents.patcher, context);
         await this.runAgent(agents.verifier, context);
-        await progress(0.4 + (0.6 * attempt) / maxAttempts);
+        await progress(0.4 + (0.5 * attempt) / maxAttempts);
 
         const latest = context.state.attempts.at(-1);
         if (latest?.verification?.passed) {
+          try {
+            await this.runAgent(agents.prAgent, context);
+          } catch (err) {
+            log.warn({ err }, 'PR agent failed; the verified patch is still kept');
+          }
           await this.finish(incidentId, 'resolved', this.resolution(context, latest, true));
           return { incidentId, status: 'resolved', attempts: attempt };
         }
@@ -98,6 +104,7 @@ export class Orchestrator {
 
   private async runAgent(agent: Agent, context: AgentContext) {
     const attempt = context.state.attempt > 0 ? { attempt: context.state.attempt } : {};
+    const started = Date.now();
     await this.setStatus(context.incidentId, agent.status);
     await context.emit({ type: 'agent.started', agent: agent.role, ...attempt });
 
@@ -107,6 +114,7 @@ export class Orchestrator {
         type: 'agent.completed',
         agent: agent.role,
         summary: result.summary,
+        durationMs: Date.now() - started,
         ...attempt,
       });
     } catch (err) {
@@ -114,6 +122,7 @@ export class Orchestrator {
         type: 'agent.failed',
         agent: agent.role,
         error: errorMessage(err),
+        durationMs: Date.now() - started,
         ...attempt,
       });
       throw err;
@@ -132,6 +141,7 @@ export class Orchestrator {
       explanation: attempt.explanation,
       diff: attempt.diff,
       changedFiles: attempt.files,
+      ...(context.state.pullRequest && { pullRequest: context.state.pullRequest }),
     };
   }
 

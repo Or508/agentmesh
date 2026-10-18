@@ -1,5 +1,7 @@
 import type { AgentRole, IncidentEventInput } from '../domain/events.js';
 import type { IncidentPayload, IncidentStatus } from '../domain/incident.js';
+import type { OpenedPullRequest } from '../github/publisher.js';
+import type { FileChange } from '../patching/diff.js';
 import type { SourceFile, TestRunResult } from '../sandbox/sandboxWorkspace.js';
 
 export interface TriageReport {
@@ -29,6 +31,7 @@ export interface PatchAttempt {
   explanation: string;
   diff: string;
   files: string[];
+  contents?: FileChange[];
   /** Set when the proposal was invalid (e.g. touched tests) and never reached the sandbox. */
   rejection?: string;
   verification?: VerificationReport;
@@ -42,6 +45,7 @@ export interface PipelineState {
   sources?: SourceFile[];
   rootCause?: RootCauseReport;
   attempts: PatchAttempt[];
+  pullRequest?: OpenedPullRequest;
 }
 
 export interface AgentResult {
@@ -70,4 +74,5 @@ export interface AgentSet {
   rootCause: Agent;
   patcher: Agent;
   verifier: Agent;
+  prAgent: Agent;
 }

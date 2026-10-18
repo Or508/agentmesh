@@ -1,0 +1,13 @@
+---
+description: Git versioning policy for AgentMesh milestones
+alwaysApply: true
+---
+
+# Git workflow
+
+After completing a major feature or a verified milestone:
+
+1. Confirm `.gitignore` still excludes `.env`, `.env.*` (except `.env.example`), credentials, and `*.tmp.ts`.
+2. Stage only the relevant source, tests, and docs. Never stage `.env` or API tokens.
+3. Create a conventional commit (`feat:`, `fix:`, `docs:`, `chore:`). Focus the message on why.
+4. Do **not** `git push` unless the user explicitly asks.

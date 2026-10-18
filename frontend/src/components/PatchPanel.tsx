@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { downloadText, formatDuration } from '../lib/format.ts';
 import type { AttemptView, ResolutionView } from '../lib/resolution.ts';
 import { DiffView } from './DiffView.tsx';
 
@@ -54,10 +55,36 @@ export function PatchPanel({ view }: { view: ResolutionView }) {
 
   const current =
     view.attempts.find((attempt) => attempt.attempt === selected) ?? view.attempts.at(-1);
+  const retriesUsed = Math.max(0, view.attempts.length - 1);
 
   return (
     <div className="space-y-3">
       <OutcomeBanner view={view} />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span
+          className={`rounded-full border px-2 py-0.5 ${
+            retriesUsed > 0 ? 'border-amber-700 bg-amber-500/10 text-amber-200' : 'border-slate-700'
+          }`}
+        >
+          Retries {retriesUsed}/{view.maxPatchRetries}
+        </span>
+        {current?.proposal?.diff ? (
+          <button
+            type="button"
+            onClick={() =>
+              downloadText(
+                `agentmesh-attempt-${current.attempt}.patch`,
+                current.proposal!.diff,
+                'text/x-patch',
+              )
+            }
+            className="rounded-md border border-slate-700 px-2.5 py-1 text-slate-200 hover:border-sky-600 hover:text-sky-200"
+          >
+            Download patch
+          </button>
+        ) : null}
+      </div>
 
       {view.analysis && (
         <div className="rounded-md border border-slate-800 bg-slate-950/60 p-3 text-sm">
@@ -66,6 +93,17 @@ export function PatchPanel({ view }: { view: ResolutionView }) {
           </div>
           <p className="text-slate-200">{view.analysis.rootCause}</p>
         </div>
+      )}
+
+      {view.pullRequest && (
+        <a
+          href={view.pullRequest.url}
+          target="_blank"
+          rel="noreferrer"
+          className="block rounded-md border border-indigo-800 bg-indigo-950/40 px-3 py-2 text-sm text-indigo-200 hover:border-indigo-500"
+        >
+          Pull request #{view.pullRequest.number} on {view.pullRequest.branch}
+        </a>
       )}
 
       {view.attempts.length === 0 ? (
@@ -99,7 +137,7 @@ export function PatchPanel({ view }: { view: ResolutionView }) {
               {current.verification && !current.verification.reason && (
                 <p className="text-xs text-slate-500">
                   Sandbox exit code {current.verification.exitCode ?? 'n/a'} ·{' '}
-                  {current.verification.durationMs} ms
+                  {formatDuration(current.verification.durationMs)}
                 </p>
               )}
               {current.proposal.diff ? (

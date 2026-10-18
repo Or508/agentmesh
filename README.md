@@ -72,6 +72,7 @@ flowchart LR
             A3[Root-cause]
             A4[Patcher]
             A5[Verifier]
+            A6[PR agent]
         end
         SR[SandboxRunner<br/>dockerode]
         EB[EventBus]
@@ -82,6 +83,7 @@ flowchart LR
         D[[Docker Engine]]
         S1[Sandbox container<br/>sandbox/ image]
         LLM{{LLM provider}}
+        GH[GitHub REST API]
     end
 
     CI -- POST incident --> API
@@ -91,9 +93,10 @@ flowchart LR
     API --> Q
     Q --- R
     W -- consumes --> Q
-    W --> O --> A1 --> A2 --> A3 --> A4 --> A5
+    W --> O --> A1 --> A2 --> A3 --> A4 --> A5 --> A6
     A2 & A5 --> SR --> D --> S1
     A1 & A3 & A4 -.-> LLM
+    A6 -.-> GH
 
     O --> EB
     SR -- container logs --> EB
@@ -145,6 +148,7 @@ rejected credentials) fail immediately without retrying.
 | `root-cause` | Sends incident, real test output and project files to the configured LLM; returns a structured root-cause report.                                                                                                                                  |
 | `patcher`    | Asks the LLM for the **full new content** of changed files, then builds a canonical git diff itself (LLM-written diffs often have broken hunk headers). Rejects edits to tests or unknown files and preserves each file's line endings.             |
 | `verifier`   | Starts a fresh sandbox, applies the diff with `git apply`, and re-runs the full suite. On failure the output is fed back to the patcher — up to `PATCH_MAX_RETRIES` retries (default 2, i.e. 3 attempts).                                          |
+| `pr-agent`   | After a verified patch, opens a real GitHub pull request via Octokit when `GITHUB_TOKEN` is set. Skips cleanly if GitHub is not configured. A PR failure does not un-resolve the incident.                                                     |
 
 The final patch, root cause and verification verdict are persisted on the incident
 (`resolution` field) as well as streamed to the dashboard.
@@ -282,6 +286,9 @@ Backend environment variables (validated at startup in `backend/src/config/env.t
 | `LLM_TIMEOUT_MS`     | `120000`                   | Per-request timeout (429 / 5xx are retried with backoff)       |
 | `LLM_MAX_OUTPUT_TOKENS` | `8192`                  | Output token cap for patch generation                          |
 | `PATCH_MAX_RETRIES`  | `2`                        | Patch → verify retries after the first failed attempt          |
+| `GITHUB_TOKEN`       | _(empty)_                  | Enables the PR agent (classic or fine-grained PAT with `contents` + `pull_requests`) |
+| `GITHUB_REPOSITORY`  | _(empty)_                  | `owner/repo`. Falls back to `incident.repository.url`          |
+| `GITHUB_BASE_BRANCH` | `main`                     | Branch the PR is opened against                                |
 
 API keys are redacted from logs and only required once an incident reaches the root-cause step.
 
@@ -366,6 +373,9 @@ Untrusted code is executed only inside sandbox containers created by `SandboxRun
 - [x] LLM-backed root-cause analysis and patch generation (OpenAI / Anthropic / Gemini)
 - [x] Reproducer/verifier agents running real tests in Docker, with a patch → verify retry loop
 - [x] Patch viewer (unified diff) with per-attempt verification results
+- [x] GitHub PR agent (Octokit) after a verified patch
+- [x] Multi-file import neighbourhood for root-cause / patcher context
+- [x] Dashboard stage timings, retry counter, and patch download
 - [ ] Repository checkout (`repository.url` / `ref`) instead of the baked-in sandbox image
 - [ ] Interactive agent graph in the dashboard
 - [ ] Shared `@agentmesh/contracts` package for backend/frontend types

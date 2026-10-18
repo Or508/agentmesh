@@ -10,6 +10,7 @@ export const logger = pino({
     '*.OPENAI_API_KEY',
     '*.ANTHROPIC_API_KEY',
     '*.GEMINI_API_KEY',
+    '*.GITHUB_TOKEN',
   ],
   ...(env.NODE_ENV === 'development' && {
     transport: {

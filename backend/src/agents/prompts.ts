@@ -1,16 +1,18 @@
 import type { IncidentPayload } from '../domain/incident.js';
 import { normalizeNewlines, tail } from '../lib/text.js';
+import { prioritizeFiles, renderModuleGraph } from '../patching/imports.js';
 import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
 import type { PatchAttempt, RootCauseReport } from './types.js';
 
 const MAX_TEST_OUTPUT_CHARS = 12_000;
 const MAX_INCIDENT_LOG_CHARS = 6_000;
 const MAX_ATTEMPT_OUTPUT_CHARS = 4_000;
-const MAX_SOURCE_CHARS = 80_000;
+const MAX_SOURCE_CHARS = 100_000;
 
 export const ROOT_CAUSE_SYSTEM_PROMPT = `You are a senior software engineer performing root-cause analysis of a failing test suite.
-You are given the incident report, the real test output captured in an isolated sandbox, and the project files.
-Reason from the evidence: identify the precise defect in the SOURCE code (tests are the specification and are assumed correct).
+You are given the incident report, the real test output captured in an isolated sandbox, the project files, and a local module graph.
+Reason across files when needed: a bug in one module may be caused by a callee, caller, or shared helper.
+Identify the precise defect in the SOURCE code (tests are the specification and are assumed correct).
 
 Respond with ONLY a JSON object of this exact shape:
 {
@@ -23,6 +25,7 @@ Respond with ONLY a JSON object of this exact shape:
 export const PATCHER_SYSTEM_PROMPT = `You are a senior software engineer writing a minimal, production-quality bug fix.
 Rules:
 - Fix the root cause in SOURCE files only. Never modify, delete, or weaken tests.
+- You MAY change multiple source files when the fix spans imports / shared helpers.
 - Keep the change minimal: preserve existing style, exports, and unrelated behaviour.
 - Return the COMPLETE new content of every file you change (not a diff, no placeholders or ellipses).
 - Only use file paths that appear in the provided project files.
@@ -61,11 +64,18 @@ function renderIncident(payload: IncidentPayload): string {
     .join('\n\n');
 }
 
-export function rootCausePrompt(payload: IncidentPayload, testOutput: string, files: SourceFile[]) {
+export function rootCausePrompt(
+  payload: IncidentPayload,
+  testOutput: string,
+  files: SourceFile[],
+  suspected: string[] = [],
+) {
+  const ordered = prioritizeFiles(files, suspected);
   return [
     `## Incident\n${renderIncident(payload)}`,
     `## Sandbox test output\n\`\`\`\n${tail(testOutput, MAX_TEST_OUTPUT_CHARS)}\n\`\`\``,
-    `## Project files\n${renderFiles(files)}`,
+    `## Local module graph\n${renderModuleGraph(ordered)}`,
+    `## Project files (suspected files and their importers/callees first)\n${renderFiles(ordered)}`,
   ].join('\n\n');
 }
 
@@ -97,7 +107,8 @@ export function patcherPrompt(
     history.length
       ? `## Previous attempts (do not repeat them; address why they failed)\n${history.join('\n\n')}`
       : '',
-    `## Project files (current, unpatched)\n${renderFiles(files)}`,
+    `## Local module graph\n${renderModuleGraph(files)}`,
+    `## Project files (current, unpatched; neighbourhood of suspected files first)\n${renderFiles(prioritizeFiles(files, rootCause.suspectedFiles))}`,
   ]
     .filter(Boolean)
     .join('\n\n');

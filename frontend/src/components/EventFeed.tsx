@@ -13,10 +13,14 @@ function describe(event: MeshEvent): string {
       return `status → ${event.status}${event.error ? ` (${event.error})` : ''}`;
     case 'agent.started':
       return `${agentLabel(event.agent, event.attempt)} started`;
+    case 'pipeline.started':
+      return `pipeline started (up to ${event.maxPatchRetries} patch retries)`;
     case 'agent.completed':
-      return `${agentLabel(event.agent, event.attempt)} ${event.summary}`;
+      return `${agentLabel(event.agent, event.attempt)} ${event.summary} (${event.durationMs} ms)`;
     case 'agent.failed':
-      return `${agentLabel(event.agent, event.attempt)} failed: ${event.error}`;
+      return `${agentLabel(event.agent, event.attempt)} failed in ${event.durationMs} ms: ${event.error}`;
+    case 'pr.opened':
+      return `opened PR #${event.number}: ${event.url}`;
     case 'sandbox.log':
       return `${event.phase}${event.attempt ? `#${event.attempt}` : ''} ${event.containerId.slice(0, 12)} ${event.stream}: ${event.line}`;
     case 'reproduction.completed':
@@ -41,6 +45,7 @@ function tone(event: MeshEvent): string {
   if (event.type === 'sandbox.log' && event.stream === 'stderr') return 'text-amber-300';
   if (event.type === 'sandbox.log') return 'text-slate-400';
   if (event.type === 'agent.completed') return 'text-emerald-300';
+  if (event.type === 'pr.opened') return 'text-indigo-300';
   if (event.type === 'analysis.completed' || event.type === 'patch.proposed')
     return 'text-violet-300';
   return 'text-slate-200';

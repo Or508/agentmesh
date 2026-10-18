@@ -55,6 +55,10 @@ const envSchema = z.object({
   GEMINI_API_KEY: optionalString,
 
   PATCH_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(2),
+
+  GITHUB_TOKEN: optionalString,
+  GITHUB_REPOSITORY: optionalString,
+  GITHUB_BASE_BRANCH: z.string().min(1).default('main'),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -66,7 +66,7 @@ export function App() {
         <div className="flex min-h-0 flex-col gap-4">
           <Panel title={selected ? `Agent pipeline · ${selected.title}` : 'Agent pipeline'}>
             {selected ? (
-              <AgentPipeline events={selectedEvents} />
+              <AgentPipeline events={selectedEvents} maxPatchRetries={resolution.maxPatchRetries} />
             ) : (
               <p className="text-sm text-slate-500">Select an incident to inspect its agents.</p>
             )}

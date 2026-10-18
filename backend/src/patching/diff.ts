@@ -10,6 +10,7 @@ export interface FileChange {
 export interface BuiltPatch {
   diff: string;
   files: string[];
+  contents: FileChange[];
 }
 
 export class PatchValidationError extends Error {
@@ -37,6 +38,7 @@ export function buildPatch(
   const byPath = new Map(sources.map((file) => [file.path, file]));
   const diffs: string[] = [];
   const files: string[] = [];
+  const contents: FileChange[] = [];
 
   for (const change of changes) {
     const path = change.path.replace(/^\.?\//, '');
@@ -57,8 +59,9 @@ export function buildPatch(
 
     diffs.push(fileDiff(path, original.content, content));
     files.push(path);
+    contents.push({ path, content });
   }
 
   if (files.length === 0) throw new PatchValidationError('Patch does not change any file');
-  return { diff: diffs.join(''), files };
+  return { diff: diffs.join(''), files, contents };
 }

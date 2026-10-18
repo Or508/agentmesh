@@ -22,7 +22,14 @@ export function createRootCauseAgent(getLlm: () => LlmClient): Agent {
 
       const report = await completeStructured(getLlm(), rootCauseSchema, {
         system: ROOT_CAUSE_SYSTEM_PROMPT,
-        user: rootCausePrompt(payload, state.reproduction.output, state.sources),
+        user: rootCausePrompt(
+          payload,
+          state.reproduction.output,
+          state.sources,
+          payload.failingTests
+            .map((test) => test.file)
+            .filter((file): file is string => Boolean(file)),
+        ),
         maxOutputTokens: 2_048,
       });
       state.rootCause = report;

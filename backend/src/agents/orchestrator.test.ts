@@ -49,6 +49,7 @@ function setup(options: { reproduces?: boolean; verificationResults: boolean[] }
       });
       return { summary: 'patched' };
     }),
+    prAgent: agent('pr-agent', async () => ({ summary: 'skipped' })),
     verifier: agent('verifier', async ({ state }) => {
       const passed = results.shift() ?? false;
       state.attempts.at(-1)!.verification = {
@@ -94,6 +95,7 @@ describe('Orchestrator', () => {
       attempts: 1,
     });
     expect(agents.patcher.run).toHaveBeenCalledTimes(1);
+    expect(agents.prAgent.run).toHaveBeenCalledTimes(1);
     expect(incidentStore.setResolution).toHaveBeenCalledWith(
       'inc-1',
       expect.objectContaining({ verified: true, diff: 'diff 1', rootCause: 'off-by-one' }),
@@ -129,6 +131,14 @@ describe('Orchestrator', () => {
 
     await expect(orchestrator.run(job)).resolves.toMatchObject({ status: 'unreproducible' });
     expect(agents.rootCause.run).not.toHaveBeenCalled();
+    expect(agents.prAgent.run).not.toHaveBeenCalled();
+  });
+
+  it('still resolves when the PR agent throws', async () => {
+    const { orchestrator, job, agents } = setup({ verificationResults: [true] });
+    vi.mocked(agents.prAgent.run).mockRejectedValueOnce(new Error('GitHub 401'));
+
+    await expect(orchestrator.run(job)).resolves.toMatchObject({ status: 'resolved' });
   });
 
   it('marks configuration errors as unrecoverable so BullMQ does not retry', async () => {

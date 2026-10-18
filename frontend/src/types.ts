@@ -1,6 +1,13 @@
 // Mirrors backend/src/domain. Keep in sync until a shared package is introduced.
 
-export const AGENT_ROLES = ['triage', 'reproducer', 'root-cause', 'patcher', 'verifier'] as const;
+export const AGENT_ROLES = [
+  'triage',
+  'reproducer',
+  'root-cause',
+  'patcher',
+  'verifier',
+  'pr-agent',
+] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
 export type IncidentStatus =
@@ -10,6 +17,7 @@ export type IncidentStatus =
   | 'analyzing'
   | 'patching'
   | 'verifying'
+  | 'publishing'
   | 'resolved'
   | 'unreproducible'
   | 'failed';
@@ -43,9 +51,22 @@ export type MeshEvent = EventBase &
   (
     | { type: 'incident.created'; title: string }
     | { type: 'incident.status'; status: IncidentStatus; error?: string }
+    | { type: 'pipeline.started'; maxPatchRetries: number }
     | { type: 'agent.started'; agent: AgentRole; attempt?: number }
-    | { type: 'agent.completed'; agent: AgentRole; summary: string; attempt?: number }
-    | { type: 'agent.failed'; agent: AgentRole; error: string; attempt?: number }
+    | {
+        type: 'agent.completed';
+        agent: AgentRole;
+        summary: string;
+        attempt?: number;
+        durationMs: number;
+      }
+    | {
+        type: 'agent.failed';
+        agent: AgentRole;
+        error: string;
+        attempt?: number;
+        durationMs: number;
+      }
     | {
         type: 'sandbox.log';
         phase: SandboxPhase;
@@ -85,6 +106,7 @@ export type MeshEvent = EventBase &
         durationMs: number;
         reason?: string;
       }
+    | { type: 'pr.opened'; url: string; number: number; branch: string; title: string }
   );
 
 export type EventOf<T extends MeshEvent['type']> = Extract<MeshEvent, { type: T }>;

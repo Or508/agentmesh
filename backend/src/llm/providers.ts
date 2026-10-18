@@ -141,7 +141,10 @@ class GeminiClient implements LlmClient {
         lastError = err;
         const missing = err instanceof LlmError && err.status === 404;
         if (!missing || model === models.at(-1)) throw err;
-        logger.warn({ requested: this.model, fallback: models[models.indexOf(model) + 1] }, 'Gemini model unavailable, using fallback');
+        logger.warn(
+          { requested: this.model, fallback: models[models.indexOf(model) + 1] },
+          'Gemini model unavailable, using fallback',
+        );
       }
     }
     throw lastError;
