@@ -1,0 +1,32 @@
+# Hardened toolchain for untrusted commands. Application code is mounted at runtime, never baked in.
+# The numeric user must match SANDBOX_ENGINE_UID / SANDBOX_ENGINE_GID in backend/src/sandbox/types.ts.
+FROM node:22-alpine
+
+RUN apk add --no-cache git python3 py3-pytest \
+  && addgroup -g 10001 -S sandbox \
+  && adduser -S -D -s /bin/sh -G sandbox -u 10001 -h /home/sandbox sandbox \
+  && mkdir -p /workspace \
+  && chown sandbox:sandbox /workspace \
+  && chmod 755 /workspace \
+  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} +
+
+ENV CI=true \
+    NO_COLOR=1 \
+    HOME=/tmp \
+    TMPDIR=/tmp \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    NPM_CONFIG_FUND=false \
+    NPM_CONFIG_AUDIT=false \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /workspace
+USER 10001:10001
+# Group-writable, never world-writable. Keeps inherited workspace ACLs removable
+# by the engine after the sandbox creates files.
+ENTRYPOINT ["sh", "-c", "umask 007; exec \"$@\"", "sandbox"]
+
+LABEL org.opencontainers.image.title="agentmesh-sandbox-runner" \
+      org.opencontainers.image.description="Non-root toolchain image for isolated command execution"
+
+CMD ["node", "-e", "console.error('agentmesh sandbox: command is required'); process.exit(64)"]

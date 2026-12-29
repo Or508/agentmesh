@@ -16,6 +16,69 @@ services:
       retries: 10
     restart: unless-stopped
 
+  docker-policy:
+    image: agentmesh-backend:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ['node', 'dist/sandbox/policy/main.js']
+    environment:
+      NODE_ENV: production
+      SANDBOX_RUNNER: '1'
+      DOCKER_ENGINE_SOCKET: /var/run/docker.sock
+      DOCKER_POLICY_SOCKET: /var/run/agentmesh/docker.sock
+      SANDBOX_WORKSPACE_ROOT: /tmp
+      SANDBOX_ENGINE_IMAGE: ${SANDBOX_ENGINE_IMAGE:-agentmesh-sandbox-runner:latest}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-policy:/var/run/agentmesh
+    user: root
+    healthcheck:
+      test: ['CMD', 'node', 'dist/sandbox/policy/healthcheck.js']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  sandbox-runner:
+    image: agentmesh-backend:latest
+    command: ['node', 'dist/sandbox/runner/main.js']
+    environment:
+      NODE_ENV: production
+      SANDBOX_RUNNER: '1'
+      SANDBOX_RUNNER_LISTEN: 0.0.0.0:8443
+      SANDBOX_TLS_DIR: /var/lib/agentmesh/tls
+      SANDBOX_CLIENT_DIR: /run/agentmesh/client
+      SANDBOX_RUNNER_SERVERNAME: sandbox-runner
+      SANDBOX_CLIENT_GID: '1000'
+      DOCKER_POLICY_SOCKET: /var/run/agentmesh/docker.sock
+      TMPDIR: /tmp
+      SANDBOX_WORKSPACE_ROOT: /tmp
+      SANDBOX_ENGINE_IMAGE: ${SANDBOX_ENGINE_IMAGE:-agentmesh-sandbox-runner:latest}
+      SANDBOX_ENGINE_TIMEOUT_MS: ${SANDBOX_ENGINE_TIMEOUT_MS:-15000}
+      SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-512}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-1}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - docker-policy:/var/run/agentmesh
+      # The host daemon bind-mounts this path, so it must be the host's /tmp.
+      - /tmp:/tmp
+      - sandbox-tls:/var/lib/agentmesh/tls
+      - sandbox-client:/run/agentmesh/client
+    user: root
+    depends_on:
+      docker-policy:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', 'dist/sandbox/runner/healthcheck.js']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -29,10 +92,14 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       RUN_WORKERS: 'true'
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
-      DOCKER_SOCKET_PATH: /var/run/docker.sock
-      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-agentmesh-sandbox:latest}
+      SANDBOX_RUNNER_URL: https://sandbox-runner:8443
+      SANDBOX_RUNNER_SERVERNAME: sandbox-runner
+      SANDBOX_CLIENT_DIR: /run/agentmesh/client
       SANDBOX_TIMEOUT_MS: ${SANDBOX_TIMEOUT_MS:-60000}
       SANDBOX_REGRESSION_COMMAND: ${SANDBOX_REGRESSION_COMMAND:-}
+      SANDBOX_ENGINE_IMAGE: ${SANDBOX_ENGINE_IMAGE:-agentmesh-sandbox-runner:latest}
+      SANDBOX_ENGINE_TIMEOUT_MS: ${SANDBOX_ENGINE_TIMEOUT_MS:-15000}
+      REPAIR_MAX_ITERATIONS: ${REPAIR_MAX_ITERATIONS:-3}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       LLM_MODEL: ${LLM_MODEL:-}
       VISION_MODEL: ${VISION_MODEL:-gemini-2.5-flash}
@@ -47,12 +114,11 @@ services:
     ports:
       - '4000:4000'
     volumes:
-      # Sibling-container sandboxing: the backend drives the host Docker Engine.
-      - /var/run/docker.sock:/var/run/docker.sock
-    # The mounted Docker socket is root-owned; the non-root image user cannot open it.
-    user: root
+      - sandbox-client:/run/agentmesh/client:ro
     depends_on:
       redis:
+        condition: service_healthy
+      sandbox-runner:
         condition: service_healthy
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://localhost:4000/health']
@@ -64,3 +130,6 @@ services:
 
 volumes:
   redis-data:
+  sandbox-tls:
+  sandbox-client:
+  docker-policy:
