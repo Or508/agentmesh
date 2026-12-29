@@ -12,6 +12,9 @@ coverage/
 .env.*
 !.env.example
 
+# Local mTLS material from scripts/generate-dev-certs.sh
+backend/certs/
+
 # Local scratch / smoke scripts
 *.tmp.ts
 *.tmp.js

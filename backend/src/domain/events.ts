@@ -1,3 +1,4 @@
+import type { HealingBudgets, HealingPhase, HealingSignal } from './healing/types.js';
 import type { IncidentStatus } from './incident.js';
 
 export const AGENT_ROLES = [
@@ -16,6 +17,20 @@ interface EventBase {
   id: string;
   incidentId: string;
   timestamp: string;
+}
+
+export interface PullRequestPublication {
+  url: string;
+  number: number;
+  branch: string;
+  title: string;
+  body: string;
+  baseCommitSha: string;
+  commitSha: string;
+  attemptCount: number;
+  durationMs: number;
+  signStatus: 'gpg' | 'ssh' | 'unsigned';
+  dryRun: boolean;
 }
 
 export type MeshEvent = EventBase &
@@ -100,6 +115,25 @@ export type MeshEvent = EventBase &
         rejection?: string;
       }
     | {
+        type: 'patch:syntax_rejected';
+        attempt: number;
+        files: string[];
+        errors: { file: string; line?: number; column?: number; message: string }[];
+      }
+    | {
+        type: 'patch:normalized';
+        attempt: number;
+        files: string[];
+        adjustments: ('whitespace' | 'offset')[];
+        offsets: number[];
+      }
+    | {
+        type: 'test:targeted_passed';
+        attempt: number;
+        files: string[];
+        durationMs: number;
+      }
+    | {
         type: 'patch.verification';
         attempt: number;
         passed: boolean;
@@ -115,6 +149,25 @@ export type MeshEvent = EventBase &
         number: number;
         branch: string;
         title: string;
+      }
+    | ({ type: 'pr:opened' } & PullRequestPublication)
+    | ({ type: 'pr:updated' } & PullRequestPublication)
+    | {
+        type: 'pr.merged';
+        url: string;
+        number: number;
+        branch: string;
+        sha: string;
+      }
+    | { type: 'pr:skipped'; reason: 'no_token_configured' | 'repo_not_allowlisted' }
+    | {
+        type: 'loop:transition';
+        previousPhase: HealingPhase;
+        currentPhase: HealingPhase;
+        action: HealingSignal['type'];
+        counters: HealingBudgets;
+        attempt: number;
+        phase: HealingPhase;
       }
   );
 

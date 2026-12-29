@@ -7,6 +7,8 @@ export const logger = pino({
   redact: [
     'req.headers.authorization',
     'req.headers.cookie',
+    'req.headers["x-hub-signature-256"]',
+    'req.headers["x-agentmesh-signature"]',
     '*.OPENAI_API_KEY',
     '*.ANTHROPIC_API_KEY',
     '*.GEMINI_API_KEY',

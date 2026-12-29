@@ -14,9 +14,13 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "dev": "concurrently -k -n backend,frontend -c cyan,magenta \"npm run dev -w backend\" \"npm run dev -w frontend\"",
-    "dev:backend": "npm run dev -w backend",
+    "dev:certs": "npm run dev:certs -w backend",
+    "dev:certs:openssl": "node -e \"const {spawnSync}=require('child_process');const {existsSync}=require('fs');const git='C:/Program Files/Git/bin/bash.exe';const bash=process.platform==='win32'&&existsSync(git)?git:'bash';const result=spawnSync(bash,['scripts/generate-dev-certs.sh'],{stdio:'inherit'});process.exit(result.status==null?1:result.status);\"",
+    "start:dev": "npm run dev:certs && npm run dev -w backend",
+    "dev": "npm run dev:certs && concurrently -k -n backend,frontend -c cyan,magenta \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "dev:backend": "npm run dev:certs && npm run dev -w backend",
     "dev:frontend": "npm run dev -w frontend",
+    "dev:runner": "npm run dev:runner -w backend",
     "build": "npm run build -w backend -w frontend",
     "typecheck": "npm run typecheck -w backend -w frontend",
     "test": "npm run test -w backend",
@@ -27,7 +31,11 @@
     "compose:down": "docker compose down",
     "compose:logs": "docker compose logs -f backend",
     "sandbox:build": "docker build -t agentmesh-sandbox:latest ./sandbox",
-    "sandbox:test": "npm test -w sandbox"
+    "sandbox:test": "npm test -w sandbox",
+    "sandbox:engine:build": "docker build -f Dockerfile.sandbox -t agentmesh-sandbox-runner:latest .",
+    "sandbox:engine:verify": "node scripts/verify-sandbox-engine.mjs",
+    "test:e2e": "npm run test:e2e -w backend",
+    "test:e2e:repair": "npm run test:e2e:repair -w backend"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

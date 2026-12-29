@@ -29,6 +29,8 @@ export const incidentPayloadSchema = z.object({
     .object({
       url: z.string().min(1),
       ref: z.string().min(1).default('main'),
+      /** Runs inside the sandbox. Omitted means `npm test` or pytest, whichever the project has. */
+      testCommand: z.string().trim().min(1).max(500).optional(),
     })
     .optional(),
   logs: z.string().max(500_000).default(''),
@@ -66,6 +68,13 @@ export interface IncidentResolution {
     url: string;
     number: number;
     branch: string;
+    title?: string;
+    merged?: boolean;
+    mergeSha?: string;
+    baseCommitSha?: string;
+    commitSha?: string;
+    signStatus?: 'gpg' | 'ssh' | 'unsigned';
+    dryRun?: boolean;
   };
 }
 
