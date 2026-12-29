@@ -1,5 +1,12 @@
 import type { IncidentEventInput, SandboxPhase } from '../domain/events.js';
-import type { SandboxLifecycle } from '../sandbox/sandboxRunner.js';
+
+export interface SandboxLifecycle {
+  type: 'started' | 'completed' | 'timed_out';
+  containerId: string;
+  command: string;
+  exitCode: number | null;
+  durationMs: number;
+}
 
 export function sandboxEvent(
   phase: SandboxPhase,

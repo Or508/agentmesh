@@ -6,11 +6,23 @@ export interface LlmImage {
   data: string;
 }
 
+/** Hashes and zone text used to mark a cacheable prompt prefix. */
+export interface LlmPromptCache {
+  staticPromptHash: string;
+  repoContextHash: string;
+  /** Zone 2. Marked cacheable when the provider supports a breakpoint. */
+  repository: string;
+  /** Zone 3. Left out of the cached prefix. */
+  dynamic: string;
+}
+
 export interface LlmRequest {
   system: string;
   user: string;
   images?: LlmImage[];
   maxOutputTokens?: number;
+  /** Set when the prompt was assembled in cache zones. */
+  cache?: LlmPromptCache;
 }
 
 export interface LlmClient {

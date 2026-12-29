@@ -9,7 +9,7 @@ import { createRootCauseAgent } from './rootCauseAgent.js';
 import { createTriageAgent } from './triageAgent.js';
 import type { AgentContext, PipelineState } from './types.js';
 import type { VisionInsight } from './vision.js';
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 
 const TINY_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';

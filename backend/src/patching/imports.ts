@@ -1,4 +1,4 @@
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 
 const SPECIFIER =
   /(?:import|export)\s+(?:[^'"\n]+from\s+)?['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)/g;

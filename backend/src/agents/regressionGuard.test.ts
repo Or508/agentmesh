@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MeshEventInput } from '../domain/events.js';
 import { incidentPayloadSchema } from '../domain/incident.js';
-import type { SandboxRunOptions, SandboxRunResult } from '../sandbox/sandboxRunner.js';
-import { SandboxWorkspace } from '../sandbox/sandboxWorkspace.js';
+import { IncidentSandbox } from '../sandbox/incidentSandbox.js';
+import type {
+  ExecutionOptions,
+  ExecutionResult,
+  PatchResult,
+  SandboxExecutor,
+} from '../sandbox/types.js';
 import { Orchestrator } from './orchestrator.js';
 import { createVerifierAgent } from './verifierAgent.js';
 import type { AgentSet, PipelineState } from './types.js';
@@ -12,31 +17,44 @@ const regressionFailure = `not ok 1 - keeps refund totals non-negative
   actual: 9
 `;
 
-class ScriptedRunner {
+class ScriptedExecutor implements SandboxExecutor {
   readonly commands: string[] = [];
-  constructor(private readonly script: SandboxRunResult[]) {}
+  constructor(
+    private readonly script: Array<
+      Pick<ExecutionResult, 'containerId' | 'exitCode' | 'stdout' | 'timedOut'>
+    >,
+  ) {}
 
-  async run(options: SandboxRunOptions): Promise<SandboxRunResult> {
+  async execute(command: string[], options?: ExecutionOptions): Promise<ExecutionResult> {
     const next = this.script.shift();
-    if (!next) throw new Error('sandbox runner called more times than scripted');
-    const command = options.env?.AGENTMESH_TEST_COMMAND ?? options.cmd.join(' ');
-    this.commands.push(command);
-    options.onLifecycle?.({
-      type: 'started',
+    if (!next) throw new Error('sandbox executor called more times than scripted');
+    const text =
+      options?.env?.AGENTMESH_TEST_COMMAND ??
+      (command.length === 1 ? command[0] : command.join(' '));
+    this.commands.push(text ?? '');
+    return {
+      jobId: 'job',
       containerId: next.containerId,
-      command,
-      exitCode: null,
-      durationMs: 0,
-    });
-    options.onLifecycle?.({
-      type: next.timedOut ? 'timed_out' : 'completed',
-      containerId: next.containerId,
-      command,
       exitCode: next.exitCode,
-      durationMs: next.durationMs,
-    });
-    return next;
+      timedOut: next.timedOut,
+      aborted: false,
+      oomKilled: false,
+      durationMs: 15,
+      stdout: next.stdout,
+      stderr: '',
+      output: next.stdout,
+    };
   }
+
+  async applyPatch(): Promise<PatchResult> {
+    return { applied: false, exitCode: 1, stdout: '', stderr: '' };
+  }
+
+  streamLogs(): () => void {
+    return () => undefined;
+  }
+
+  async cleanup(): Promise<void> {}
 }
 
 function result(
@@ -44,16 +62,8 @@ function result(
   exitCode: number,
   stdout: string,
   timedOut = false,
-): SandboxRunResult {
-  return {
-    containerId,
-    exitCode,
-    timedOut,
-    durationMs: 15,
-    stdout,
-    stderr: '',
-    output: stdout,
-  };
+): Pick<ExecutionResult, 'containerId' | 'exitCode' | 'stdout' | 'timedOut'> {
+  return { containerId, exitCode, timedOut, stdout };
 }
 
 const workspaceConfig = {
@@ -65,8 +75,8 @@ const workspaceConfig = {
   testDirs: ['test'],
 };
 
-function pipeline(runner: ScriptedRunner) {
-  const workspace = new SandboxWorkspace(runner as never, workspaceConfig);
+function pipeline(executor: ScriptedExecutor) {
+  const workspace = new IncidentSandbox(executor, workspaceConfig);
   const seenByPatcher: PipelineState[] = [];
   const agents: AgentSet = {
     triage: { role: 'triage', status: 'triaging', run: async () => ({ summary: 'triaged' }) },
@@ -74,7 +84,16 @@ function pipeline(runner: ScriptedRunner) {
       role: 'reproducer',
       status: 'reproducing',
       run: async ({ state }) => {
-        state.reproduction = { ...result('repro', 1, 'not ok 1 - bug'), passed: false };
+        state.reproduction = {
+          containerId: 'repro',
+          exitCode: 1,
+          timedOut: false,
+          durationMs: 15,
+          stdout: 'not ok 1 - bug',
+          stderr: '',
+          output: 'not ok 1 - bug',
+          passed: false,
+        };
         state.sources = [];
         return { summary: 'reproduced' };
       },
@@ -120,6 +139,15 @@ function pipeline(runner: ScriptedRunner) {
       publish: vi.fn(async (event: MeshEventInput) => (events.push(event), event as never)),
     },
     incidentStore: {
+      get: vi.fn(async () => ({
+        id: 'inc',
+        title: 'coupon',
+        source: 'manual' as const,
+        status: 'queued' as const,
+        createdAt: '2026-10-18T00:00:00.000Z',
+        updatedAt: '2026-10-18T00:00:00.000Z',
+        payload: incidentPayloadSchema.parse({ title: 'coupon' }),
+      })),
       updateStatus: vi.fn(async () => null),
       setResolution: vi.fn(async () => null),
     },
@@ -128,7 +156,7 @@ function pipeline(runner: ScriptedRunner) {
   });
   const job = {
     id: 'job',
-    data: { incidentId: 'inc', payload: incidentPayloadSchema.parse({ title: 'coupon' }) },
+    data: { incidentId: 'inc' },
     updateProgress: vi.fn(async () => undefined),
   };
   return { orchestrator, job, agents, events, seenByPatcher };
@@ -136,7 +164,7 @@ function pipeline(runner: ScriptedRunner) {
 
 describe('zero-regression guard', () => {
   it('retries the patcher with regression failure feedback when the target tests pass', async () => {
-    const runner = new ScriptedRunner([
+    const runner = new ScriptedExecutor([
       result('v1', 0, 'ok target'),
       result('r1', 1, regressionFailure),
       result('v2', 0, 'ok target'),
@@ -167,7 +195,10 @@ describe('zero-regression guard', () => {
   });
 
   it('passes verification only when the target and the regression suite both succeed', async () => {
-    const runner = new ScriptedRunner([result('v1', 0, 'ok target'), result('r1', 0, 'ok suite')]);
+    const runner = new ScriptedExecutor([
+      result('v1', 0, 'ok target'),
+      result('r1', 0, 'ok suite'),
+    ]);
     const { orchestrator, job, agents, events } = pipeline(runner);
 
     await expect(orchestrator.run(job)).resolves.toMatchObject({ status: 'resolved', attempts: 1 });
@@ -179,7 +210,7 @@ describe('zero-regression guard', () => {
   });
 
   it('does not run the regression suite when the target tests fail', async () => {
-    const runner = new ScriptedRunner([
+    const runner = new ScriptedExecutor([
       result('v1', 1, 'not ok 1 - still broken\n  expected: 1\n  actual: 2'),
       result('v2', 0, 'ok target'),
       result('r2', 0, 'ok suite'),

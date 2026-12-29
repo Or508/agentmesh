@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 import { extractImports, prioritizeFiles, relatedFiles } from './imports.js';
 
 const files: SourceFile[] = [

@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 import { buildPatch, PatchValidationError } from './diff.js';
 
 const original = "export const add = (a, b) => a - b;\nexport const name = 'calc';\n";

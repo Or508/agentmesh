@@ -1,15 +1,19 @@
+import {
+  ContextRenderer,
+  DYNAMIC_ZONE_HEADING,
+  REPOSITORY_ZONE_HEADING,
+  type AssembledPrompt,
+  type AttemptView,
+} from '../context/renderer.js';
+import type { HealingFeedback, HealingFeedbackEntry } from '../domain/healing/types.js';
 import type { IncidentPayload } from '../domain/incident.js';
-import { normalizeNewlines, tail } from '../lib/text.js';
-import { prioritizeFiles, renderModuleGraph } from '../patching/imports.js';
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import { renderModuleGraph } from '../patching/imports.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 import type { PatchAttempt, RootCauseReport } from './types.js';
 import { formatVerificationFeedback } from './verificationFeedback.js';
 import type { VisionInsight } from './vision.js';
 
-const MAX_TEST_OUTPUT_CHARS = 12_000;
-const MAX_INCIDENT_LOG_CHARS = 6_000;
-const MAX_ATTEMPT_OUTPUT_CHARS = 4_000;
-const MAX_SOURCE_CHARS = 100_000;
+const contextRenderer = new ContextRenderer();
 
 export const ROOT_CAUSE_SYSTEM_PROMPT = `You are a senior software engineer performing root-cause analysis of a failing test suite.
 You are given the incident report, an optional visual defect from a screenshot, the real test output captured in an isolated sandbox, the project files, and a local module graph.
@@ -40,29 +44,17 @@ Respond with ONLY a JSON object of this exact shape:
   "files": [{ "path": "relative/path.js", "content": "full new file content" }]
 }`;
 
-function renderFiles(files: SourceFile[]): string {
-  let budget = MAX_SOURCE_CHARS;
-  const blocks: string[] = [];
-  for (const file of files) {
-    const content = normalizeNewlines(file.content);
-    if (content.length > budget) {
-      blocks.push(`### ${file.path} (${file.kind}) — omitted, context budget exhausted`);
-      continue;
-    }
-    budget -= content.length;
-    blocks.push(`### ${file.path} (${file.kind})\n\`\`\`\n${content}\n\`\`\``);
-  }
-  return blocks.join('\n\n');
-}
-
 function renderIncident(payload: IncidentPayload): string {
   const tests = payload.failingTests.map(
     (test) => `- ${test.name}${test.error ? `: ${test.error}` : ''}`,
   );
+  const logs = payload.logs
+    ? contextRenderer.limit(payload.logs, contextRenderer.budget.maxIncidentLogTokens)
+    : '';
   return [
     `Title: ${payload.title}`,
     tests.length ? `Reported failing tests:\n${tests.join('\n')}` : '',
-    payload.logs ? `Incident logs:\n${tail(payload.logs, MAX_INCIDENT_LOG_CHARS)}` : '',
+    logs ? `Incident logs:\n${logs}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -90,16 +82,62 @@ export function rootCausePrompt(
   suspected: string[] = [],
   vision?: VisionInsight,
 ) {
-  const ordered = prioritizeFiles(files, suspected);
+  const hints = { suspected, mentions: testOutput };
+  const ordered = contextRenderer.rank(files, hints);
   return [
     `## Incident\n${renderIncident(payload)}`,
     renderVision(vision),
-    `## Sandbox test output\n\`\`\`\n${tail(testOutput, MAX_TEST_OUTPUT_CHARS)}\n\`\`\``,
+    `## Sandbox test output\n\`\`\`\n${contextRenderer.limit(testOutput, contextRenderer.budget.maxLatestFailureTokens)}\n\`\`\``,
     `## Local module graph\n${renderModuleGraph(ordered)}`,
-    `## Project files (suspected files and their importers/callees first)\n${renderFiles(ordered)}`,
+    `## Project files (suspected files and their importers/callees first)\n${contextRenderer.renderSources(ordered, { ...hints, alreadyRanked: true })}`,
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+export function assemblePatcherPrompt(
+  payload: IncidentPayload,
+  testOutput: string,
+  files: SourceFile[],
+  rootCause: RootCauseReport,
+  previousAttempts: PatchAttempt[],
+  vision?: VisionInsight,
+  feedbackHistory?: readonly HealingFeedbackEntry[],
+  latestFeedback?: HealingFeedback,
+): AssembledPrompt {
+  const mentions = [testOutput, latestFeedback?.stdout, latestFeedback?.stderr]
+    .filter(Boolean)
+    .join('\n');
+  const hints = { suspected: rootCause.suspectedFiles, mentions };
+  const ordered = contextRenderer.rank(files, hints);
+  const history = contextRenderer.renderAttemptHistory(
+    attemptViews(previousAttempts, feedbackHistory, latestFeedback),
+  );
+  const sources = contextRenderer.renderSources(ordered, { ...hints, alreadyRanked: true });
+  const repository = [
+    REPOSITORY_ZONE_HEADING,
+    `## Incident\n${renderIncident(payload)}`,
+    renderVision(vision),
+    `## Root cause analysis\n${rootCause.rootCause}\nSuspected files: ${rootCause.suspectedFiles.join(', ') || 'n/a'}`,
+    `## Local module graph\n${renderModuleGraph(ordered)}`,
+    `## Project files (current, unpatched; neighbourhood of suspected files first)\n${sources}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  const attempt = previousAttempts.length + 1;
+  const dynamic = [
+    DYNAMIC_ZONE_HEADING,
+    `Attempt: ${attempt}`,
+    `## Sandbox test output (before fix)\n\`\`\`\n${contextRenderer.limit(testOutput, contextRenderer.budget.maxLatestFailureTokens)}\n\`\`\``,
+    history ? `## Previous attempts (do not repeat them; address why they failed)\n${history}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return contextRenderer.assemble({
+    staticPrefix: PATCHER_SYSTEM_PROMPT,
+    repository,
+    dynamic,
+  });
 }
 
 export function patcherPrompt(
@@ -109,34 +147,64 @@ export function patcherPrompt(
   rootCause: RootCauseReport,
   previousAttempts: PatchAttempt[],
   vision?: VisionInsight,
+  feedbackHistory?: readonly HealingFeedbackEntry[],
+  latestFeedback?: HealingFeedback,
 ) {
-  const history = previousAttempts.map((attempt) => {
-    const feedback =
-      attempt.rejection ??
-      (attempt.verification?.feedback
-        ? formatVerificationFeedback(attempt.verification.feedback)
-        : (attempt.verification?.reason ??
-          tail(attempt.verification?.output ?? '', MAX_ATTEMPT_OUTPUT_CHARS)));
-    return [
-      `### Attempt ${attempt.attempt} — FAILED`,
-      attempt.diff ? `Diff:\n\`\`\`diff\n${attempt.diff}\n\`\`\`` : '',
-      `Result:\n\`\`\`\n${feedback}\n\`\`\``,
-    ]
-      .filter(Boolean)
-      .join('\n');
-  });
+  return assemblePatcherPrompt(
+    payload,
+    testOutput,
+    files,
+    rootCause,
+    previousAttempts,
+    vision,
+    feedbackHistory,
+    latestFeedback,
+  ).user;
+}
 
-  return [
-    `## Incident\n${renderIncident(payload)}`,
-    renderVision(vision),
-    `## Root cause analysis\n${rootCause.rootCause}\nSuspected files: ${rootCause.suspectedFiles.join(', ') || 'n/a'}`,
-    `## Sandbox test output (before fix)\n\`\`\`\n${tail(testOutput, MAX_TEST_OUTPUT_CHARS)}\n\`\`\``,
-    history.length
-      ? `## Previous attempts (do not repeat them; address why they failed)\n${history.join('\n\n')}`
-      : '',
-    `## Local module graph\n${renderModuleGraph(files)}`,
-    `## Project files (current, unpatched; neighbourhood of suspected files first)\n${renderFiles(prioritizeFiles(files, rootCause.suspectedFiles))}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+function attemptViews(
+  previousAttempts: readonly PatchAttempt[],
+  feedbackHistory?: readonly HealingFeedbackEntry[],
+  latestFeedback?: HealingFeedback,
+): AttemptView[] {
+  if (feedbackHistory && feedbackHistory.length > 0) {
+    return feedbackHistory.map((entry, index) => ({
+      attempt: entry.attempt,
+      files: entry.files,
+      summary: entry.summary,
+      ...(index === feedbackHistory.length - 1
+        ? {
+            detail: latestFeedback
+              ? contextRenderer.renderLatestFailure({
+                  stdout: latestFeedback.stdout,
+                  stderr: latestFeedback.stderr,
+                  summary: latestFeedback.summary,
+                  assertions: latestFeedback.assertions,
+                  typecheckErrors: latestFeedback.typecheckErrors,
+                })
+              : entry.summary,
+          }
+        : {}),
+    }));
+  }
+
+  return previousAttempts.map((attempt, index) => ({
+    attempt: attempt.attempt,
+    files: attempt.files,
+    summary:
+      attempt.verification?.feedback?.summary ??
+      attempt.verification?.reason ??
+      attempt.rejection ??
+      'verification failed',
+    ...(index === previousAttempts.length - 1 ? { detail: latestAttemptDetail(attempt) } : {}),
+  }));
+}
+
+function latestAttemptDetail(attempt: PatchAttempt): string {
+  if (attempt.verification?.feedback) {
+    return formatVerificationFeedback(attempt.verification.feedback);
+  }
+  if (attempt.rejection) return attempt.rejection;
+  if (attempt.verification?.reason) return attempt.verification.reason;
+  return attempt.verification?.output ?? '';
 }

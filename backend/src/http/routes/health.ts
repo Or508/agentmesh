@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Services } from '../../services.js';
 
-export function healthRouter({ redis, sandbox }: Services): Router {
+export function healthRouter({ redis, executor }: Services): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -14,7 +14,7 @@ export function healthRouter({ redis, sandbox }: Services): Router {
         .ping()
         .then((reply) => reply === 'PONG')
         .catch(() => false),
-      sandbox.ping(),
+      executor.ping(),
     ]);
 
     res.status(redisOk ? 200 : 503).json({

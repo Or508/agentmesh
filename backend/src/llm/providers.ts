@@ -2,6 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { env } from '../config/env.js';
 import { ConfigurationError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
+import {
+  anthropicExtraHeaders,
+  anthropicMessageBody,
+  geminiGenerateBody,
+  openaiChatBody,
+} from './cacheControl.js';
 import { LlmError, type LlmClient, type LlmProvider, type LlmRequest } from './types.js';
 
 const DEFAULT_MODELS: Record<LlmProvider, string> = {
@@ -68,28 +74,11 @@ class OpenAiClient implements LlmClient {
     private readonly apiKey: string,
   ) {}
 
-  async completeJson({ system, user, images, maxOutputTokens }: LlmRequest): Promise<string> {
-    const userContent = images?.length
-      ? [
-          { type: 'text', text: user },
-          ...images.map((image) => ({
-            type: 'image_url',
-            image_url: { url: `data:${image.mimeType};base64,${image.data}` },
-          })),
-        ]
-      : user;
+  async completeJson(request: LlmRequest): Promise<string> {
     const data = (await postJson(
       `${env.OPENAI_BASE_URL.replace(/\/$/, '')}/chat/completions`,
       { authorization: `Bearer ${this.apiKey}` },
-      {
-        model: this.model,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: userContent },
-        ],
-        response_format: { type: 'json_object' },
-        max_completion_tokens: maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
-      },
+      openaiChatBody(request, this.model, request.maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS),
     )) as { choices?: { message?: { content?: string | null } }[] };
 
     const content = data.choices?.[0]?.message?.content;
@@ -105,25 +94,19 @@ class AnthropicClient implements LlmClient {
     private readonly apiKey: string,
   ) {}
 
-  async completeJson({ system, user, images, maxOutputTokens }: LlmRequest): Promise<string> {
-    const content = images?.length
-      ? [
-          ...images.map((image) => ({
-            type: 'image',
-            source: { type: 'base64', media_type: image.mimeType, data: image.data },
-          })),
-          { type: 'text', text: user },
-        ]
-      : user;
+  async completeJson(request: LlmRequest): Promise<string> {
     const data = (await postJson(
       'https://api.anthropic.com/v1/messages',
-      { 'x-api-key': this.apiKey, 'anthropic-version': '2023-06-01' },
       {
-        model: this.model,
-        system,
-        max_tokens: maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
-        messages: [{ role: 'user', content }],
+        'x-api-key': this.apiKey,
+        'anthropic-version': '2023-06-01',
+        ...anthropicExtraHeaders(request),
       },
+      anthropicMessageBody(
+        request,
+        this.model,
+        request.maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
+      ),
     )) as { content?: { type: string; text?: string }[] };
 
     const text = (data.content ?? [])
@@ -135,20 +118,7 @@ class AnthropicClient implements LlmClient {
   }
 }
 
-/** Gemini `generateContent` user turn, with screenshot bytes as `inlineData`. */
-export function geminiContents(user: string, images: LlmRequest['images'] = []) {
-  return [
-    {
-      role: 'user' as const,
-      parts: [
-        { text: user },
-        ...(images ?? []).map((image) => ({
-          inlineData: { mimeType: image.mimeType, data: image.data },
-        })),
-      ],
-    },
-  ];
-}
+export { geminiContents } from './cacheControl.js';
 
 const GEMINI_MODEL_FALLBACKS: Record<string, string[]> = {
   'gemini-1.5-pro': ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
@@ -164,12 +134,12 @@ class GeminiClient implements LlmClient {
     private readonly apiKey: string,
   ) {}
 
-  async completeJson({ system, user, images, maxOutputTokens }: LlmRequest): Promise<string> {
+  async completeJson(request: LlmRequest): Promise<string> {
     const models = [this.model, ...(GEMINI_MODEL_FALLBACKS[this.model] ?? [])];
     let lastError: unknown;
     for (const model of models) {
       try {
-        return await this.generate(model, system, user, images ?? [], maxOutputTokens);
+        return await this.generate(model, request);
       } catch (err) {
         lastError = err;
         const missing = err instanceof LlmError && err.status === 404;
@@ -183,26 +153,11 @@ class GeminiClient implements LlmClient {
     throw lastError;
   }
 
-  private async generate(
-    model: string,
-    system: string,
-    user: string,
-    images: LlmRequest['images'] = [],
-    maxOutputTokens?: number,
-  ): Promise<string> {
+  private async generate(model: string, request: LlmRequest): Promise<string> {
     const data = (await postJson(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       { 'x-goog-api-key': this.apiKey },
-      {
-        systemInstruction: { parts: [{ text: system }] },
-        contents: geminiContents(user, images),
-        generationConfig: {
-          responseMimeType: 'application/json',
-          maxOutputTokens: maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS,
-          // Keep the JSON payload; thinking tokens otherwise exhaust the output budget.
-          thinkingConfig: { thinkingBudget: 0 },
-        },
-      },
+      geminiGenerateBody(request, request.maxOutputTokens ?? env.LLM_MAX_OUTPUT_TOKENS),
     )) as {
       promptFeedback?: { blockReason?: string };
       candidates?: {

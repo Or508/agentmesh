@@ -1,8 +1,16 @@
 import { z } from 'zod';
+import {
+  llmResponseCache,
+  proposalFingerprint,
+  readCachedProposal,
+  writeCachedProposal,
+} from '../agent/cache/llmResponseCache.js';
+import { beforeModelCall } from '../ratelimit/modelGate.js';
 import { completeStructured } from '../llm/structured.js';
 import type { LlmClient } from '../llm/types.js';
 import { buildPatch, PatchValidationError } from '../patching/diff.js';
-import { PATCHER_SYSTEM_PROMPT, patcherPrompt } from './prompts.js';
+import { estimateTokens, recordLlmCacheHit } from '../telemetry/record.js';
+import { assemblePatcherPrompt } from './prompts.js';
 import type { Agent, PatchAttempt } from './types.js';
 
 const patchSchema = z.object({
@@ -19,23 +27,58 @@ export function createPatcherAgent(getLlm: () => LlmClient, allowedDirs: readonl
         throw new Error('Patching requires reproduction output, sources and a root-cause report');
       }
 
-      const proposal = await completeStructured(getLlm(), patchSchema, {
-        system: PATCHER_SYSTEM_PROMPT,
-        user: patcherPrompt(
-          payload,
-          state.reproduction.output,
-          state.sources,
-          state.rootCause,
-          state.attempts,
-          state.triage?.vision,
-        ),
-      });
+      const assembled = assemblePatcherPrompt(
+        payload,
+        state.reproduction.output,
+        state.sources,
+        state.rootCause,
+        state.attempts,
+        state.triage?.vision,
+        state.feedbackHistory,
+        state.latestFeedback,
+      );
+      const llm = getLlm();
+      const cache = llmResponseCache();
+      const fingerprint = proposalFingerprint(llm.model, assembled);
+      const cacheKey = cache?.storageKey(fingerprint);
+      let proposal = cache
+        ? await readCachedProposal<z.infer<typeof patchSchema>>(cache, fingerprint)
+        : undefined;
+      if (proposal) {
+        await beforeModelCall();
+        await recordLlmCacheHit({
+          model: llm.model,
+          cachedTokens: estimateTokens(
+            assembled.system.length + assembled.user.length + JSON.stringify(proposal).length,
+          ),
+        });
+      } else {
+        proposal = await completeStructured(llm, patchSchema, {
+          system: assembled.system,
+          user: assembled.user,
+          cache: {
+            staticPromptHash: assembled.staticPromptHash,
+            repoContextHash: assembled.repoContextHash,
+            repository: assembled.repository,
+            dynamic: assembled.dynamic,
+          },
+        });
+        if (cache) {
+          await writeCachedProposal(
+            cache,
+            fingerprint,
+            proposal,
+            proposal.files.map((file) => `--- ${file.path}\n${file.content}`).join('\n'),
+          );
+        }
+      }
 
       const attempt: PatchAttempt = {
         attempt: state.attempt,
         explanation: proposal.explanation,
         diff: '',
         files: proposal.files.map((file) => file.path),
+        ...(cacheKey ? { cacheKey } : {}),
       };
 
       try {

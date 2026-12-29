@@ -1,6 +1,8 @@
-import { Octokit } from '@octokit/rest';
-import { ConfigurationError } from '../lib/errors.js';
 import type { FileChange } from '../patching/diff.js';
+import type { CommitSignStatus } from '../publishers/github/identity.js';
+import { createOctokitHost } from '../publishers/github/octokitHost.js';
+import { publishPullRequest, type CommitPayload } from '../publishers/github/publish.js';
+import { DefaultCommitSigner, type CommitSigner } from '../publishers/github/signer.js';
 import type { GitHubRepoRef } from './repo.js';
 
 export interface OpenPullRequestInput {
@@ -10,90 +12,66 @@ export interface OpenPullRequestInput {
   title: string;
   body: string;
   files: FileChange[];
+  /** When the cursor already pinned a base, the publisher appends on top of the fix branch. */
+  baseCommitSha?: string;
+  /** Called once the base SHA is known, so the title and body can cite it. */
+  render?: (resolved: { baseCommitSha: string }) => { title: string; body: string };
 }
 
 export interface OpenedPullRequest {
   url: string;
   number: number;
   branch: string;
+  baseCommitSha?: string;
+  commitSha?: string;
+  updated?: boolean;
+  dryRun?: boolean;
+  title?: string;
+  body?: string;
+  signStatus?: CommitSignStatus;
+  commit?: CommitPayload;
 }
 
 export interface GitHubPublisher {
   openPullRequest(input: OpenPullRequestInput): Promise<OpenedPullRequest>;
 }
 
-export function createOctokitPublisher(token: string): GitHubPublisher {
-  const octokit = new Octokit({ auth: token, userAgent: 'agentmesh' });
-
+export function createOctokitPublisher(
+  token: string,
+  signer: CommitSigner = new DefaultCommitSigner(),
+): GitHubPublisher {
+  const host = createOctokitHost(token);
   return {
     async openPullRequest(input) {
-      if (input.files.length === 0) {
-        throw new ConfigurationError('Cannot open a pull request without changed files');
-      }
-
-      const { owner, repo } = input.repo;
-      const { data: baseRef } = await octokit.git.getRef({
-        owner,
-        repo,
-        ref: `heads/${input.baseBranch}`,
-      });
-      const baseSha = baseRef.object.sha;
-      const { data: baseCommit } = await octokit.git.getCommit({
-        owner,
-        repo,
-        commit_sha: baseSha,
-      });
-
-      const blobs = await Promise.all(
-        input.files.map(async (file) => {
-          const { data } = await octokit.git.createBlob({
-            owner,
-            repo,
-            content: file.content,
-            encoding: 'utf-8',
-          });
-          return {
-            path: file.path,
-            mode: '100644' as const,
-            type: 'blob' as const,
-            sha: data.sha,
-          };
-        }),
+      const published = await publishPullRequest(
+        host,
+        {
+          owner: input.repo.owner,
+          repo: input.repo.repo,
+          baseBranch: input.baseBranch,
+          branch: input.branch,
+          title: input.title,
+          body: input.body,
+          files: input.files,
+          ...(input.baseCommitSha ? { baseCommitSha: input.baseCommitSha } : {}),
+          ...(input.render ? { render: input.render } : {}),
+        },
+        signer,
       );
-
-      const { data: tree } = await octokit.git.createTree({
-        owner,
-        repo,
-        base_tree: baseCommit.tree.sha,
-        tree: blobs,
-      });
-      const { data: commit } = await octokit.git.createCommit({
-        owner,
-        repo,
-        message: input.title,
-        tree: tree.sha,
-        parents: [baseSha],
-      });
-      await octokit.git.createRef({
-        owner,
-        repo,
-        ref: `refs/heads/${input.branch}`,
-        sha: commit.sha,
-      });
-      const { data: pull } = await octokit.pulls.create({
-        owner,
-        repo,
-        title: input.title,
-        head: input.branch,
-        base: input.baseBranch,
-        body: input.body,
-      });
-
       return {
-        url: pull.html_url,
-        number: pull.number,
-        branch: input.branch,
+        url: published.url,
+        number: published.number,
+        branch: published.branch,
+        baseCommitSha: published.baseCommitSha,
+        commitSha: published.commit.sha,
+        updated: published.updated,
+        title: published.title,
+        body: published.body,
+        signStatus: published.signStatus,
+        commit: published.commit,
       };
     },
   };
 }
+
+export type { CommitPayload };

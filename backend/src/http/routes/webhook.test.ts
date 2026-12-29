@@ -86,7 +86,7 @@ describe('POST /api/v1/incidents/webhook', () => {
     );
     expect(deps.add).toHaveBeenCalledWith(
       'resolve-incident',
-      expect.objectContaining({ incidentId: 'inc-webhook' }),
+      { incidentId: 'inc-webhook', repoUrl: 'acme/checkout', targetBranch: 'main' },
       { jobId: 'inc-webhook' },
     );
   });

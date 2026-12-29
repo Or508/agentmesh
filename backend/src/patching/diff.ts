@@ -1,6 +1,6 @@
 import { createTwoFilesPatch } from 'diff';
 import { normalizeNewlines } from '../lib/text.js';
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 
 export interface FileChange {
   path: string;
@@ -28,7 +28,7 @@ export function fileDiff(path: string, before: string, after: string): string {
 
 /**
  * Turns proposed full-file rewrites into a single verified-applicable diff.
- * Only existing files under `allowedDirs` may change; tests are never writable.
+ * Only existing files under `allowedDirs` may change (`.` is the whole project); tests are never writable.
  */
 export function buildPatch(
   changes: FileChange[],
@@ -45,7 +45,10 @@ export function buildPatch(
     const original = byPath.get(path);
 
     if (!original) throw new PatchValidationError(`Unknown file "${path}"`);
-    if (original.kind !== 'source' || !allowedDirs.some((dir) => path.startsWith(`${dir}/`))) {
+    if (
+      original.kind !== 'source' ||
+      !allowedDirs.some((dir) => dir === '.' || path.startsWith(`${dir}/`))
+    ) {
       throw new PatchValidationError(
         `Modifying "${path}" is not allowed; only source files may change`,
       );
@@ -62,6 +65,9 @@ export function buildPatch(
     contents.push({ path, content });
   }
 
-  if (files.length === 0) throw new PatchValidationError('Patch does not change any file');
+  if (files.length === 0)
+    throw new PatchValidationError(
+      'Patch does not change any file. The returned content equals the current code, so the defect is somewhere else',
+    );
   return { diff: diffs.join(''), files, contents };
 }

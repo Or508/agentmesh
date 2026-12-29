@@ -101,6 +101,15 @@ function runLoop(results: boolean[]) {
       publish: vi.fn(async (event: MeshEventInput) => (events.push(event), event as never)),
     },
     incidentStore: {
+      get: vi.fn(async () => ({
+        id: 'inc',
+        title: 'coupon',
+        source: 'manual' as const,
+        status: 'queued' as const,
+        createdAt: '2026-10-18T00:00:00.000Z',
+        updatedAt: '2026-10-18T00:00:00.000Z',
+        payload: incidentPayloadSchema.parse({ title: 'coupon' }),
+      })),
       updateStatus: vi.fn(async () => null),
       setResolution: vi.fn(async () => null),
     },
@@ -109,7 +118,7 @@ function runLoop(results: boolean[]) {
   });
   const job = {
     id: 'job',
-    data: { incidentId: 'inc', payload: incidentPayloadSchema.parse({ title: 'coupon' }) },
+    data: { incidentId: 'inc' },
     updateProgress: vi.fn(async () => undefined),
   };
   return { orchestrator, job, agents, events, seenByPatcher };

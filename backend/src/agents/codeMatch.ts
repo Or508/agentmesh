@@ -1,4 +1,4 @@
-import type { SourceFile } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile } from '../sandbox/incidentSandbox.js';
 import type { VisionInsight } from './vision.js';
 
 export interface CodeMatch {

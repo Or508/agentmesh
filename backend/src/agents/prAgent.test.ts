@@ -40,10 +40,12 @@ const verified: PipelineState = {
 
 describe('createPrAgent', () => {
   it('skips when GitHub is not configured', async () => {
+    const emit = vi.fn(async () => undefined);
     const agent = createPrAgent();
-    await expect(agent.run(context(verified))).resolves.toMatchObject({
+    await expect(agent.run(context(verified, emit))).resolves.toMatchObject({
       summary: expect.stringMatching(/GITHUB_TOKEN is not configured/),
     });
+    expect(emit).toHaveBeenCalledWith({ type: 'pr:skipped', reason: 'no_token_configured' });
   });
 
   it('opens a pull request through the publisher', async () => {
@@ -56,15 +58,24 @@ describe('createPrAgent', () => {
     };
     const emit = vi.fn(async () => undefined);
     const state = structuredClone(verified);
-    const agent = createPrAgent(publisher);
+    const agent = createPrAgent(publisher, { allowlist: ['acme/checkout'] });
     const result = await agent.run(context(state, emit));
     expect(result.summary).toContain('Opened PR #7');
     expect(publisher.openPullRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         repo: { owner: 'acme', repo: 'checkout' },
+        branch: 'agentmesh/fix-11111111-2222-4333-8444-555555555555',
         files: [{ path: 'src/pricing.js', content: 'export const ok = 1;\n' }],
       }),
     );
-    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'pr.opened', number: 7 }));
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'pr:opened',
+        number: 7,
+        signStatus: 'unsigned',
+        dryRun: false,
+        title: 'fix(autofix): resolve incident 11111111-2222-4333-8444-555555555555',
+      }),
+    );
   });
 });

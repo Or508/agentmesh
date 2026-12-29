@@ -1,8 +1,15 @@
 import type { AgentRole, IncidentEventInput } from '../domain/events.js';
+import type {
+  HealingCursor,
+  HealingFeedback,
+  HealingFeedbackEntry,
+} from '../domain/healing/types.js';
 import type { IncidentPayload, IncidentStatus } from '../domain/incident.js';
+import type { GitHubRepoRef } from '../github/repo.js';
 import type { OpenedPullRequest } from '../github/publisher.js';
 import type { FileChange } from '../patching/diff.js';
-import type { SourceFile, TestRunResult } from '../sandbox/sandboxWorkspace.js';
+import type { SourceFile, TestRunResult } from '../sandbox/incidentSandbox.js';
+import type { ImpactPlan } from '../context/impact/TestImpactMapper.js';
 import type { VerificationFeedback } from './verificationFeedback.js';
 import type { VisionInsight } from './vision.js';
 
@@ -45,6 +52,8 @@ export interface PatchAttempt {
   /** Set when the proposal was invalid (e.g. touched tests) and never reached the sandbox. */
   rejection?: string;
   verification?: VerificationReport;
+  /** Redis key of the proposal, set when the response cache is installed. */
+  cacheKey?: string;
 }
 
 /** Shared, typed scratchpad that agents read from and write to as the pipeline progresses. */
@@ -56,6 +65,17 @@ export interface PipelineState {
   rootCause?: RootCauseReport;
   attempts: PatchAttempt[];
   pullRequest?: OpenedPullRequest;
+  /** Set once the incident's repository was fetched. Absent for the bundled sample project. */
+  checkout?: { repo: GitHubRepoRef; commitSha: string; baseBranch: string };
+  /** Base SHA pinned on the healing cursor. Passed through on a replay. */
+  baseCommitSha?: string;
+  /** Cursor at resolution, so the pull-request body is built from the loop record. */
+  healingCursor?: HealingCursor;
+  /** Copied from the healing cursor before the patcher runs. */
+  feedbackHistory?: HealingFeedbackEntry[];
+  latestFeedback?: HealingFeedback;
+  /** Tier-1 spec list for the attempt about to be verified. Empty tests mean the full suite. */
+  verificationPlan?: ImpactPlan;
 }
 
 export interface AgentResult {
