@@ -10,6 +10,20 @@ export const AGENT_ROLES = [
 ] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
+export interface PullRequestPublication {
+  url: string;
+  number: number;
+  branch: string;
+  title: string;
+  body?: string;
+  baseCommitSha?: string;
+  commitSha?: string;
+  attemptCount?: number;
+  durationMs?: number;
+  signStatus?: 'gpg' | 'ssh' | 'unsigned';
+  dryRun?: boolean;
+}
+
 export type IncidentStatus =
   | 'queued'
   | 'triaging'
@@ -22,6 +36,18 @@ export type IncidentStatus =
   | 'unreproducible'
   | 'failed';
 
+/** `GET /api/v1/incidents/:id/session`. A lease has no `active` field. */
+export type IncidentSession =
+  | {
+      sessionId: string;
+      jobId: string;
+      status: 'warm' | 'active' | 'recycling';
+      lastActivityAt: string;
+      inactiveSeconds: number;
+      ttlSeconds: number;
+    }
+  | { active: false };
+
 export interface IncidentSummary {
   id: string;
   title: string;
@@ -32,9 +58,20 @@ export interface IncidentSummary {
   error?: string;
 }
 
+export interface IncidentRepository {
+  /** `owner/repo` or a github.com URL. */
+  url: string;
+  /** Branch, tag, or full commit SHA. The server defaults to `main`. */
+  ref?: string;
+  /** Omitted means `npm test` or pytest, whichever the project has. */
+  testCommand?: string;
+}
+
 export interface CreateIncidentInput {
   title: string;
   source?: IncidentSummary['source'];
+  /** Omitted runs the bundled sample project. */
+  repository?: IncidentRepository;
   logs?: string;
   failingTests?: { name: string; file?: string; error?: string }[];
   /** `data:image/...;base64,...` screenshot of the bug. */
@@ -131,6 +168,25 @@ export type MeshEvent = EventBase &
         rejection?: string;
       }
     | {
+        type: 'patch:syntax_rejected';
+        attempt: number;
+        files: string[];
+        errors: { file: string; line?: number; column?: number; message: string }[];
+      }
+    | {
+        type: 'patch:normalized';
+        attempt: number;
+        files: string[];
+        adjustments: ('whitespace' | 'offset')[];
+        offsets: number[];
+      }
+    | {
+        type: 'test:targeted_passed';
+        attempt: number;
+        files: string[];
+        durationMs: number;
+      }
+    | {
         type: 'patch.verification';
         attempt: number;
         passed: boolean;
@@ -140,7 +196,19 @@ export type MeshEvent = EventBase &
         durationMs: number;
         reason?: string;
       }
-    | { type: 'pr.opened'; url: string; number: number; branch: string; title: string }
+    | ({ type: 'pr.opened' } & PullRequestPublication)
+    | ({ type: 'pr:opened' } & PullRequestPublication)
+    | ({ type: 'pr:updated' } & PullRequestPublication)
+    | { type: 'pr.merged'; url: string; number: number; branch: string; sha: string }
+    | { type: 'pr:skipped'; reason: 'no_token_configured' | 'repo_not_allowlisted' }
+    | {
+        type: 'loop:transition';
+        previousPhase: string;
+        currentPhase: string;
+        action: string;
+        attempt: number;
+        phase: string;
+      }
   );
 
 export type EventOf<T extends MeshEvent['type']> = Extract<MeshEvent, { type: T }>;

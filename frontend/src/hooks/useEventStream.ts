@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { asMeshEvent } from '../events/project.ts';
 import { eventStreamUrl } from '../lib/api.ts';
 import type { MeshEvent } from '../types.ts';
 
@@ -6,11 +7,22 @@ export type ConnectionState = 'connecting' | 'open' | 'closed';
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
-export function useEventStream(maxEvents = 1_000) {
+/** `undefined` tails every stream. `null` stays idle. A string replays that stream. */
+export function useEventStream(streamId?: string | null, maxEvents = 1_000) {
   const [events, setEvents] = useState<MeshEvent[]>([]);
-  const [connection, setConnection] = useState<ConnectionState>('connecting');
+  const [connection, setConnection] = useState<ConnectionState>(
+    streamId === null ? 'closed' : 'connecting',
+  );
+  const lastEventId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    setEvents([]);
+    lastEventId.current = undefined;
+    if (streamId === null) {
+      setConnection('closed');
+      return;
+    }
+
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
@@ -18,15 +30,21 @@ export function useEventStream(maxEvents = 1_000) {
 
     const connect = () => {
       setConnection('connecting');
-      socket = new WebSocket(eventStreamUrl());
+      socket = new WebSocket(eventStreamUrl(streamId, lastEventId.current));
 
       socket.onopen = () => {
         attempt = 0;
         setConnection('open');
       };
       socket.onmessage = (message: MessageEvent<string>) => {
-        const event = JSON.parse(message.data) as MeshEvent;
-        setEvents((previous) => [...previous.slice(-(maxEvents - 1)), event]);
+        const parsed: unknown = JSON.parse(message.data);
+        const event = asMeshEvent(parsed);
+        if (!event) return;
+        if (event.id) lastEventId.current = event.id;
+        setEvents((previous) => {
+          if (previous.some((item) => item.id === event.id)) return previous;
+          return [...previous.slice(-(maxEvents - 1)), event];
+        });
       };
       socket.onclose = () => {
         setConnection('closed');
@@ -43,7 +61,7 @@ export function useEventStream(maxEvents = 1_000) {
       clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [maxEvents]);
+  }, [maxEvents, streamId]);
 
   return { events, connection };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { api } from '../lib/api.ts';
 import { downloadText, formatDuration } from '../lib/format.ts';
 import type { AttemptView, ResolutionView } from '../lib/resolution.ts';
 import { DiffView } from './DiffView.tsx';
@@ -24,6 +25,12 @@ const VERDICT_STYLES: Record<Verdict, { label: string; className: string }> = {
   },
 };
 
+function signLabel(status: 'gpg' | 'ssh' | 'unsigned' | undefined): string {
+  if (status === 'gpg') return 'Signed (GPG)';
+  if (status === 'ssh') return 'Signed (SSH)';
+  return 'Unsigned';
+}
+
 function OutcomeBanner({ view }: { view: ResolutionView }) {
   const finalAttempt = view.attempts.at(-1);
   let tone = 'border-slate-700 bg-slate-800/40 text-slate-300';
@@ -47,11 +54,34 @@ function OutcomeBanner({ view }: { view: ResolutionView }) {
   ) : null;
 }
 
-export function PatchPanel({ view }: { view: ResolutionView }) {
+export function PatchPanel({ view, incidentId }: { view: ResolutionView; incidentId?: string }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const [merging, setMerging] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const [mergedSha, setMergedSha] = useState<string | null>(null);
   const latest = view.attempts.at(-1)?.attempt ?? null;
 
   useEffect(() => setSelected(latest), [latest]);
+  useEffect(() => {
+    setMergedSha(null);
+    setMergeError(null);
+  }, [incidentId, view.pullRequest?.number]);
+
+  const merged = Boolean(view.merged || mergedSha);
+
+  const merge = async () => {
+    if (!incidentId) return;
+    setMerging(true);
+    setMergeError(null);
+    try {
+      const result = await api.mergePullRequest(incidentId);
+      setMergedSha(result.sha);
+    } catch (err) {
+      setMergeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMerging(false);
+    }
+  };
 
   const current =
     view.attempts.find((attempt) => attempt.attempt === selected) ?? view.attempts.at(-1);
@@ -69,6 +99,13 @@ export function PatchPanel({ view }: { view: ResolutionView }) {
         >
           Retries {retriesUsed}/{view.maxPatchRetries}
         </span>
+        {view.prSkipped && current?.proposal?.diff ? (
+          <span className="text-slate-400">
+            {view.prSkipped === 'repo_not_allowlisted'
+              ? 'Pull request skipped (repository is not allowlisted). Download the patch to apply it yourself.'
+              : 'Pull request skipped (no GitHub token). Download the patch to apply it yourself.'}
+          </span>
+        ) : null}
         {current?.proposal?.diff ? (
           <button
             type="button"
@@ -96,14 +133,54 @@ export function PatchPanel({ view }: { view: ResolutionView }) {
       )}
 
       {view.pullRequest && (
-        <a
-          href={view.pullRequest.url}
-          target="_blank"
-          rel="noreferrer"
-          className="block rounded-md border border-indigo-800 bg-indigo-950/40 px-3 py-2 text-sm text-indigo-200 hover:border-indigo-500"
-        >
-          Pull request #{view.pullRequest.number} on {view.pullRequest.branch}
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {view.pullRequest.dryRun ? (
+            <span className="rounded-md border border-indigo-800 bg-indigo-950/40 px-3 py-2 text-sm text-indigo-200">
+              Dry-Run · PR #{view.pullRequest.number}
+            </span>
+          ) : (
+            <a
+              href={view.pullRequest.url}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-md border border-indigo-800 bg-indigo-950/40 px-3 py-2 text-sm text-indigo-200 hover:border-indigo-500"
+            >
+              Pull request #{view.pullRequest.number} on {view.pullRequest.branch}
+            </a>
+          )}
+          <span
+            className={`rounded-md border px-3 py-2 text-sm ${
+              view.pullRequest.signStatus === 'gpg' || view.pullRequest.signStatus === 'ssh'
+                ? 'border-emerald-800 bg-emerald-950/40 text-emerald-200'
+                : 'border-slate-700 bg-slate-900 text-slate-300'
+            }`}
+          >
+            {signLabel(view.pullRequest.signStatus)}
+          </span>
+          {view.pullRequest.baseCommitSha ? (
+            <code
+              title={view.pullRequest.baseCommitSha}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-300"
+            >
+              base {view.pullRequest.baseCommitSha.slice(0, 7)}
+            </code>
+          ) : null}
+          {view.pullRequest.dryRun ? null : merged ? (
+            <span className="rounded-md border border-emerald-800 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
+              Merged {(view.merged?.sha ?? mergedSha)?.slice(0, 7)}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void merge()}
+              disabled={merging || !incidentId}
+              className="rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {merging ? 'Merging…' : 'Merge PR'}
+            </button>
+          )}
+          {mergeError && <p className="w-full text-xs text-rose-300">{mergeError}</p>}
+        </div>
       )}
 
       {view.attempts.length === 0 ? (

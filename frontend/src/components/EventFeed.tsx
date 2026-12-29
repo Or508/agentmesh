@@ -20,7 +20,18 @@ function describe(event: MeshEvent): string {
     case 'agent.failed':
       return `${agentLabel(event.agent, event.attempt)} failed in ${event.durationMs} ms: ${event.error}`;
     case 'pr.opened':
-      return `opened PR #${event.number}: ${event.url}`;
+    case 'pr:opened':
+      return `opened PR #${event.number}${event.dryRun ? ' (dry-run)' : ''} [${event.signStatus ?? 'unsigned'}]: ${event.url}`;
+    case 'pr:updated':
+      return `updated PR #${event.number}${event.dryRun ? ' (dry-run)' : ''} [${event.signStatus ?? 'unsigned'}]`;
+    case 'pr.merged':
+      return `merged PR #${event.number} (${event.sha.slice(0, 7)})`;
+    case 'pr:skipped':
+      return event.reason === 'repo_not_allowlisted'
+        ? 'pull request skipped: repository is not allowlisted. The verified patch is ready to download.'
+        : 'pull request skipped: no GitHub token. The verified patch is ready to download.';
+    case 'loop:transition':
+      return `loop ${event.previousPhase} → ${event.currentPhase} (${event.action})`;
     case 'sandbox.started':
       return `sandbox ${event.phase} started (${event.containerId.slice(0, 12)})`;
     case 'sandbox.completed':
@@ -41,6 +52,20 @@ function describe(event: MeshEvent): string {
       return event.rejection
         ? `patch #${event.attempt} rejected: ${event.rejection}`
         : `patch #${event.attempt} proposed for ${event.files.join(', ')}`;
+    case 'patch:normalized':
+      return `patch #${event.attempt} normalized (${event.adjustments.join(', ') || 'context'}${
+        event.offsets.length > 0 ? `, offset ${event.offsets.join(', ')}` : ''
+      })`;
+    case 'test:targeted_passed':
+      return `targeted tests passed (#${event.attempt}) in ${event.durationMs} ms: ${event.files.join(', ')}; starting the full suite`;
+    case 'patch:syntax_rejected':
+      return `patch #${event.attempt} rejected before the sandbox: ${event.errors
+        .map((error) =>
+          error.line
+            ? `${error.file}:${error.line} ${error.message}`
+            : `${error.file} ${error.message}`,
+        )
+        .join('; ')}`;
     case 'patch.verification':
       return `patch #${event.attempt} ${event.passed ? 'PASSED' : 'FAILED'} verification${event.reason ? `: ${event.reason.split('\n')[0]}` : ''}`;
   }
@@ -48,6 +73,9 @@ function describe(event: MeshEvent): string {
 
 function tone(event: MeshEvent): string {
   if (event.type === 'agent.failed') return 'text-rose-400';
+  if (event.type === 'patch:syntax_rejected') return 'text-amber-300 font-semibold';
+  if (event.type === 'patch:normalized') return 'text-sky-300';
+  if (event.type === 'test:targeted_passed') return 'text-emerald-300';
   if (event.type === 'patch.verification')
     return event.passed ? 'text-emerald-300 font-semibold' : 'text-rose-400 font-semibold';
   if (event.type === 'sandbox.log' && event.stream === 'stderr') return 'text-amber-300';
@@ -56,7 +84,13 @@ function tone(event: MeshEvent): string {
     return 'text-slate-300';
   if (event.type === 'sandbox.log') return 'text-slate-400';
   if (event.type === 'agent.completed') return 'text-emerald-300';
-  if (event.type === 'pr.opened') return 'text-indigo-300';
+  if (
+    event.type === 'pr.opened' ||
+    event.type === 'pr:opened' ||
+    event.type === 'pr:updated' ||
+    event.type === 'pr.merged'
+  )
+    return 'text-indigo-300';
   if (
     event.type === 'analysis.completed' ||
     event.type === 'patch.proposed' ||

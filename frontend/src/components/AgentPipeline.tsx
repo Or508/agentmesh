@@ -53,6 +53,7 @@ export function AgentPipeline({
   maxPatchRetries?: number;
 }) {
   const steps = deriveSteps(events);
+  const phase = [...events].reverse().find((event) => event.type === 'loop:transition');
   const currentAttempt = Math.max(steps.patcher.attempt ?? 0, steps.verifier.attempt ?? 0);
   const retriesUsed = Math.max(0, currentAttempt - 1);
   const retried = retriesUsed > 0;
@@ -82,14 +83,21 @@ export function AgentPipeline({
             );
           })}
         </ol>
-        <div
-          className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-            retried
-              ? 'border-amber-700 bg-amber-500/15 text-amber-200'
-              : 'border-slate-700 bg-slate-800/60 text-slate-400'
-          }`}
-        >
-          Retries {retriesUsed}/{maxPatchRetries}
+        <div className="flex shrink-0 items-center gap-2">
+          {phase && (
+            <div className="rounded-full border border-sky-800 bg-sky-950/40 px-2.5 py-1 text-[11px] font-medium text-sky-200">
+              Phase {phase.currentPhase}
+            </div>
+          )}
+          <div
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+              retried
+                ? 'border-amber-700 bg-amber-500/15 text-amber-200'
+                : 'border-slate-700 bg-slate-800/60 text-slate-400'
+            }`}
+          >
+            Retries {retriesUsed}/{maxPatchRetries}
+          </div>
         </div>
       </div>
       {retried && (

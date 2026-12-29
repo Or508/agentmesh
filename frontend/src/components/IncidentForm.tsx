@@ -4,6 +4,8 @@ import type { IncidentSummary } from '../types.ts';
 
 const MAX_IMAGE_BYTES = 1_400_000;
 const ACCEPTED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const INPUT_CLASS =
+  'w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-sky-500 disabled:cursor-not-allowed disabled:opacity-50';
 
 function readImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -29,6 +31,9 @@ function imageFile(data: DataTransfer | null): File | undefined {
 export function IncidentForm({ onCreated }: { onCreated: (incident: IncidentSummary) => void }) {
   const [title, setTitle] = useState('');
   const [logs, setLogs] = useState('');
+  const [repository, setRepository] = useState('');
+  const [branch, setBranch] = useState('');
+  const [testCommand, setTestCommand] = useState('');
   const [screenshot, setScreenshot] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -49,16 +54,25 @@ export function IncidentForm({ onCreated }: { onCreated: (incident: IncidentSumm
     event.preventDefault();
     setSubmitting(true);
     setError(null);
+    const url = repository.trim();
+    const ref = branch.trim();
+    const command = testCommand.trim();
     try {
       const incident = await api.createIncident({
         title,
         logs,
         source: 'manual',
+        ...(url && {
+          repository: { url, ...(ref && { ref }), ...(command && { testCommand: command }) },
+        }),
         ...(screenshot && { screenshot }),
       });
       onCreated(incident);
       setTitle('');
       setLogs('');
+      setRepository('');
+      setBranch('');
+      setTestCommand('');
       setScreenshot(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -96,6 +110,38 @@ export function IncidentForm({ onCreated }: { onCreated: (incident: IncidentSumm
         rows={5}
         className="w-full resize-y rounded-md border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs outline-none focus:border-sky-500"
       />
+      <div className="space-y-2">
+        <div>
+          <input
+            value={repository}
+            onChange={(e) => setRepository(e.target.value)}
+            placeholder="Repository (optional), e.g. owner/repo"
+            aria-label="Repository"
+            aria-describedby="incident-repository-hint"
+            className={INPUT_CLASS}
+          />
+          <p id="incident-repository-hint" className="mt-1 text-[11px] text-slate-500">
+            Leave empty to run the sample project.
+          </p>
+        </div>
+        <input
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
+          placeholder="Branch, tag, or commit (default main)"
+          aria-label="Branch"
+          disabled={!repository.trim()}
+          className={INPUT_CLASS}
+        />
+        <input
+          value={testCommand}
+          onChange={(e) => setTestCommand(e.target.value)}
+          placeholder="Test command (auto-detected)"
+          aria-label="Test command"
+          maxLength={500}
+          disabled={!repository.trim()}
+          className={`${INPUT_CLASS} font-mono`}
+        />
+      </div>
       <div
         onDragOver={(event) => {
           event.preventDefault();

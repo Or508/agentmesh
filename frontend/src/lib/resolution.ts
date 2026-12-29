@@ -15,12 +15,17 @@ export interface StageTiming {
 export interface ResolutionView {
   reproduction?: EventOf<'reproduction.completed'>;
   analysis?: EventOf<'analysis.completed'>;
-  pullRequest?: EventOf<'pr.opened'>;
+  pullRequest?: EventOf<'pr.opened'> | EventOf<'pr:opened'> | EventOf<'pr:updated'>;
+  merged?: EventOf<'pr.merged'>;
   attempts: AttemptView[];
   timings: StageTiming[];
   maxPatchRetries: number;
   status?: IncidentStatus;
   error?: string;
+  /** Set when the PR agent declines to open a pull request. The patch stays downloadable. */
+  prSkipped?: 'no_token_configured' | 'repo_not_allowlisted';
+  /** Latest healing phase announced by `loop:transition`. */
+  phase?: string;
 }
 
 /** Folds an incident's event stream into the latest reproduction, analysis and patch attempts. */
@@ -45,7 +50,18 @@ export function deriveResolution(events: MeshEvent[]): ResolutionView {
         view.analysis = event;
         break;
       case 'pr.opened':
+      case 'pr:opened':
+      case 'pr:updated':
         view.pullRequest = event;
+        break;
+      case 'pr.merged':
+        view.merged = event;
+        break;
+      case 'pr:skipped':
+        view.prSkipped = event.reason;
+        break;
+      case 'loop:transition':
+        view.phase = event.currentPhase;
         break;
       case 'patch.proposed':
         attemptFor(event.attempt).proposal = event;

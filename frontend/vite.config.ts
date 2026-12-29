@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
-        '/api': { target: backendUrl, changeOrigin: true },
+        '/api': { target: backendUrl, changeOrigin: true, timeout: 0, proxyTimeout: 0 },
         '/ws': { target: backendUrl.replace(/^http/, 'ws'), ws: true },
       },
     },
