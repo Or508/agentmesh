@@ -1,0 +1,84 @@
+# Copy to .github/workflows/agentmesh.yml in the repository AgentMesh should fix.
+#
+# Settings > Secrets and variables > Actions:
+#   variable AGENTMESH_URL             Base URL of the AgentMesh API, e.g. https://agentmesh.example.com
+#   secret   AGENTMESH_WEBHOOK_SECRET  The secret part of an `id:secret` entry in WEBHOOK_SECRETS
+name: AgentMesh
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        id: test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Report failure to AgentMesh
+        if: failure() && steps.test.outcome == 'failure'
+        shell: bash
+        env:
+          AGENTMESH_URL: ${{ vars.AGENTMESH_URL }}
+          AGENTMESH_WEBHOOK_SECRET: ${{ secrets.AGENTMESH_WEBHOOK_SECRET }}
+          REPOSITORY: ${{ github.repository }}
+          # On pull requests github.ref_name is "<number>/merge"; head_ref is the branch.
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          # Pull requests from forks receive no secrets.
+          if [ -z "$AGENTMESH_URL" ] || [ -z "$AGENTMESH_WEBHOOK_SECRET" ]; then
+            echo "AgentMesh is not configured for this run; skipping."
+            exit 0
+          fi
+
+          log="$RUNNER_TEMP/test.log"
+          body="$RUNNER_TEMP/agentmesh.json"
+
+          # Keep the tail of the output and drop invalid UTF-8 so jq accepts it.
+          tail -c 20000 "$log" | iconv -f UTF-8 -t UTF-8 -c > "$RUNNER_TEMP/agentmesh.log"
+
+          error="$(grep -m 1 -E 'Error|FAIL|failed' "$RUNNER_TEMP/agentmesh.log" || true)"
+          if [ -z "$error" ]; then
+            error="Tests failed in $REPOSITORY"
+          fi
+
+          jq -n \
+            --arg error "$error ($RUN_URL)" \
+            --rawfile stackTrace "$RUNNER_TEMP/agentmesh.log" \
+            --arg repository "$REPOSITORY" \
+            --arg branch "$BRANCH" \
+            '{error: $error, stackTrace: $stackTrace, repository: $repository, branch: $branch}' \
+            > "$body"
+
+          # Sign the exact bytes that are sent.
+          signature="$(openssl dgst -sha256 -hmac "$AGENTMESH_WEBHOOK_SECRET" -r "$body" | cut -d ' ' -f 1)"
+
+          curl --fail-with-body --silent --show-error \
+            --max-time 30 \
+            -X POST "${AGENTMESH_URL%/}/api/v1/incidents/webhook" \
+            -H 'content-type: application/json' \
+            -H "x-agentmesh-signature: sha256=$signature" \
+            --data-binary "@$body"

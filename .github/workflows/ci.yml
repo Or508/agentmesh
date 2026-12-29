@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit and integration tests
+        run: npm test
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+
+      - name: End-to-end benchmark
+        run: npm run test:e2e
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+
+      - name: Generate dev certificates
+        run: bash scripts/generate-dev-certs.sh
+        env:
+          CERT_DIR: ${{ runner.temp }}/agentmesh-certs
+
+      - name: Check dev certificates
+        run: |
+          certs="${{ runner.temp }}/agentmesh-certs"
+          for file in ca.crt ca.key server.crt server.key client.crt client.key; do
+            test -s "$certs/$file"
+          done
+        shell: bash

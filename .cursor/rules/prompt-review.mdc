@@ -1,0 +1,12 @@
+---
+description: Claude reviews a changed LLM prompt against the frozen contract
+alwaysApply: true
+---
+
+# Prompt review with Claude
+
+Follow `.cursor/prompt-review-strategy.md`.
+
+Send a review only when a prompt string or the contract version changes. Resume agent `9195697f-3f73-4cf8-ac7d-d662ca36233a`. Send the packet in that file and nothing else. Do not ask Claude to open files or re-read the repo.
+
+Apply a fail you agree with. On pass, keep the prompt. Tell the user the verdict in one or two sentences. Do not commit during the review.
