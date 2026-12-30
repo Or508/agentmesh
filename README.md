@@ -9,6 +9,8 @@ Every step streams live to a web dashboard.
 
 ![A resolved incident in the AgentMesh dashboard, with the agent pipeline, sandbox logs, and the verified patch](docs/resolved-incident.png)
 
+**A real pull request opened by AgentMesh:** [Or508/agentmesh-pr-test#1](https://github.com/Or508/agentmesh-pr-test/pull/1). A coupon test failed, the pipeline wrote the fix, verified it in the sandbox, and opened the pull request.
+
 _A resolved sample incident: the agents reproduced the failing tests, patched `src/pricing.js`,
 and verified the fix in a fresh sandbox._
 
