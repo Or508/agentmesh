@@ -16,6 +16,24 @@ and verified the fix in a fresh sandbox._
 
 ---
 
+## What this project demonstrates
+
+| Area            | In this repository                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Containers      | Docker Compose services for Redis, the API, the sandbox runner and the Docker policy proxy. Multi-stage backend image, non-root users.                 |
+| Isolation       | Untrusted code runs with no network, a read-only root filesystem, all capabilities dropped, and CPU, memory, PID and time limits.                      |
+| Least privilege | Only the policy proxy holds the Docker socket, and it rejects any container that differs from an allowlist. Mutual TLS between the API and the runner. |
+| CI/CD           | GitHub Actions for typecheck, tests, an end-to-end run and certificate generation. A signed webhook reports a failed CI run back to AgentMesh.         |
+| Operations      | Health and readiness endpoints, Prometheus metrics, structured logs with redacted keys, retries with backoff.                                          |
+| Code            | TypeScript, Node.js, Express, BullMQ, Redis, React, WebSocket.                                                                                         |
+
+### Closed and offline environments
+
+The test containers already run without any network. The model call is the part that leaves the
+machine: this setup was verified with the Gemini API. `OPENAI_BASE_URL` can point at a
+self-hosted OpenAI-compatible server (for example vLLM), but a fully offline run has **not** been
+tested, and base images and project dependencies would have to be loaded in advance.
+
 ## Table of contents
 
 - [System architecture](#system-architecture)
