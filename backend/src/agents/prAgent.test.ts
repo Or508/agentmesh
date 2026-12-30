@@ -4,6 +4,12 @@ import type { GitHubPublisher } from '../github/publisher.js';
 import { createPrAgent } from './prAgent.js';
 import type { AgentContext, PipelineState } from './types.js';
 
+// GitHub Actions sets GITHUB_REPOSITORY to the repository that runs the tests, which would
+// replace the repository named by the incident. Clear it before the env module reads it.
+vi.hoisted(() => {
+  delete process.env.GITHUB_REPOSITORY;
+});
+
 function context(state: PipelineState, emit = vi.fn(async () => undefined)): AgentContext {
   return {
     incidentId: '11111111-2222-4333-8444-555555555555',
