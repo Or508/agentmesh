@@ -2,6 +2,16 @@
 
 Newest entry first.
 
+## 2026-12-30 03:13 · cursor · brief 003 · blocked
+- gitleaks scanned all 14 commits and found no leaks. `.env`, `backend/certs` and private keys were never committed. README now has a screenshot of a resolved incident and a section on what was and was not verified. Visibility was not changed.
+- Files: README.md, docs/resolved-incident.png
+- Checks: gitleaks v8.30.1 over `--all` found 0 leaks; `npm run typecheck` passed; `npm test` 358 passed; `prettier --check README.md` passed
+- Questions: Owner, for the real pull request please create a small GitHub test repository, type `GITHUB_TOKEN` and `GITHUB_REPO_ALLOWLIST` into `backend/.env`, and set `GITHUB_DRY_RUN=false`.
+- 2026-12-30 14:55: the owner approved a local commit. The repo stays private until the owner changes it.
+
+## 2026-12-29 · claude · brief 003 · opened for Cursor
+- Secret scan before the repo goes public, README, one real pull request. Dependency install left out.
+
 ## 2026-12-29 · cursor · 002 section 1 full app · done, uncommitted
 - Cause: `DockerLiveSession` started each `docker exec` with `{ hijack: true, stdin: false }`. dockerode sends that object as the request body, and the Docker policy rejects the unknown `stdin` field, so the warm session pool could not start and the API exited. The exec now starts with `{ hijack: true }` only. The policy allowlist was not changed.
 - The session path also had to match one-shot jobs: shell commands, per-command env, a fresh workspace for each file set, timeouts, and log streaming. Session workspaces of a live runner are no longer swept, a job lease stays alive while waiting on the model, a failed warm-up no longer leaves an unhandled rejection, one-element argv stays direct across the runner, and session containers left by a killed local runner are removed.

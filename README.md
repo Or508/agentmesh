@@ -7,6 +7,11 @@ isolated Docker sandbox, lets a pipeline of AI agents diagnose the root cause, a
 bug-fix patch that is verified by re-running the tests in a fresh sandbox before it is proposed.
 Every step streams live to a web dashboard.
 
+![A resolved incident in the AgentMesh dashboard, with the agent pipeline, sandbox logs, and the verified patch](docs/resolved-incident.png)
+
+_A resolved sample incident: the agents reproduced the failing tests, patched `src/pricing.js`,
+and verified the fix in a fresh sandbox._
+
 ---
 
 ## Table of contents
@@ -22,6 +27,7 @@ Every step streams live to a web dashboard.
 - [Event model](#event-model)
 - [Sandbox security model](#sandbox-security-model)
 - [Development workflow](#development-workflow)
+- [What was verified](#what-was-verified)
 - [Roadmap](#roadmap)
 
 ---
@@ -507,6 +513,29 @@ engine image with `npm run sandbox:engine:build` before calling `executeJob`.
 | `npm run sandbox:engine:build`  | Build the `agentmesh-sandbox-runner` image      |
 | `npm run sandbox:engine:verify` | Run the engine against a live Docker daemon     |
 | `npm run test:e2e:repair`       | HTTP repair job against the live sandbox engine |
+
+## What was verified
+
+Verified locally on Windows with Docker Desktop, Redis, the mTLS sandbox runner, and Gemini:
+
+- The sample incident, submitted from the dashboard, ends `resolved` with a verified diff.
+- An incident that names a public GitHub repository checks out and pins that commit.
+- `npm run typecheck` and `npm test` pass, and the sandbox engine was run against a live Docker
+  daemon with `npm run sandbox:engine:verify`.
+- The GitHub Actions example's signed request was accepted by a local API.
+- The derived sandbox image recipe made an installed package available from `/node_modules`.
+
+Not verified yet:
+
+- Opening a real pull request on GitHub. The PR agent has only run against tests and dry runs.
+- The GitHub Actions workflow running on GitHub itself.
+- The full Docker Compose stack (`npm run compose:up`).
+- The Repair and Automate screens in the browser.
+- OpenAI and Anthropic as the model provider in the full app.
+- A production deployment with `API_KEYS` and `WEBHOOK_SECRETS`.
+
+Known limit: projects that need packages missing from the sandbox image stop with a message
+naming the package. Use the [derived image recipe](#sandbox-image-with-dependencies).
 
 ## Roadmap
 
